@@ -1,4 +1,5 @@
 """Aging on the new ratings: how even-strength expected goals next season differ from the rating, by age.
+The numbers are changes in one year. To look several years ahead, add up the years (project.growth).
 Fitted on target seasons to 2018, tested on 2019-20 to 2025-26, then refitted on all for the published projection.
 Usage: age_value.py <project>"""
 import sys
@@ -44,4 +45,4 @@ if __name__ == '__main__':
     h = coef(R, [*TR, *TE]); ages = np.arange(19, 40); B = basis(ages)
     C = pd.DataFrame({'off_F': B @ h[:2], 'off_D': B @ h[2:4], 'def_F': B @ h[6:8], 'def_D': B @ h[8:10]}, index=pd.Index(ages, name='age'))
     g2 = pd.DataFrame({'off_F': B @ g[:2], 'off_D': B @ g[2:4], 'def_F': B @ g[6:8], 'def_D': B @ g[8:10]}, index=ages)
-    print('xG per 60 against age 27, all seasons | fitted to 2018'); print(pd.concat([C, g2], axis=1).loc[[19, 22, 25, 28, 31, 34, 37]].round(3).to_string()); C.to_csv(root / 'output/value_aging.csv')
+    print('xG per 60 against age 27, all seasons | fitted to 2018'); print(pd.concat([C, g2], axis=1).loc[[19, 22, 25, 28, 31, 34, 37]].round(3).to_string()); C.to_csv(root / 'output/value_aging.csv'); g2.rename_axis('age').to_csv(root / 'data/clean/_aging_2018.csv')        # the second is for testing projections

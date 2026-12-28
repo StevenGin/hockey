@@ -17,7 +17,7 @@ SHIFTCOLS, BEFORE, REST = np.arange(17, 31), np.arange(31, 35), np.arange(35, 39
 Y_OF = {'moneypuck': 'x', 'own': 'o', 'flurry': 'f', 'goals': 'g'}
 RINK = ('counts', 'xg')                                             # corrections for how buildings record events: 'counts', 'xg'
 BLOCKS = ['ev_off', 'ev_def', 'pp_off', 'pk_def']
-P = dict(lam_ev=20.0, lam_pp=15.0, lam_pk=15.0, lam_prior=200.0, prior='box', shift=True, before=False, faceoffs=False, y='flurry', stakes='none', extra=('hits', 'taken', 'blocks', 'takeaways', 'giveaways'), rest=False, back=4, decay={0: 1., 1: .8, 2: .65, 3: .5, 4: .4}, fdecay=None, lam_team=50.0)      # before, faceoffs, stakes: tested, did not help
+P = dict(lam_ev=20.0, lam_pp=15.0, lam_pk=15.0, lam_prior=200.0, prior='box', shift=True, before=False, faceoffs=False, y='flurry', stakes='none', extra=('hits', 'taken', 'blocks', 'takeaways', 'giveaways'), rest=False, back=4, decay={0: 1., 1: .8, 2: .65, 3: .5, 4: .4}, decay_ev={0: 1., 1: .5, 2: .25, 3: .125, 4: .0625}, fdecay=None, lam_team=50.0)      # before, faceoffs, stakes: tested, did not help. decay_ev: even strength fades faster (onice_lab.py); special teams need the longer memory
 
 
 def win_chance(lead, left, rate=2.9):
@@ -80,7 +80,9 @@ def cross(D, Y, kind='none'):
     if (Y, kind) not in c:
         r = rows(D, Y); X = r['X']; k = stakes(r['score'], r['start'], kind); k = k * r['w'].sum() / (k * r['w']).sum()   # same total time
         N = (X.T @ X.multiply((r['w'] * k)[:, None]).tocsr()).toarray()
-        c[Y, kind] = dict(ids=r['ids'], N=N, v={a: X.T @ (b * k) for a, b in r['V'].items()}, yy={a: float((b ** 2 / r['w'] * k).sum()) for a, b in r['V'].items()}, m=len(r['w']))
+        e = r['st'] <= 2; n = 4 * len(r['ids']); ix = np.r_[np.arange(n // 2), np.arange(n, X.shape[1])]; Xe = X[e][:, ix]; we = (r['w'] * k)[e]          # the even-strength part again on its own
+        ev = dict(ix=ix, N=(Xe.T @ Xe.multiply(we[:, None]).tocsr()).toarray(), v={a: Xe.T @ (b * k)[e] for a, b in r['V'].items()}, yy={a: float((b ** 2 / r['w'] * k)[e].sum()) for a, b in r['V'].items()}, m=int(e.sum()))
+        c[Y, kind] = dict(ev=ev, ids=r['ids'], N=N, v={a: X.T @ (b * k) for a, b in r['V'].items()}, yy={a: float((b ** 2 / r['w'] * k).sum()) for a, b in r['V'].items()}, m=len(r['w']))
     return c[Y, kind]
 
 
@@ -136,6 +138,8 @@ def fit(D, Y, p=None, sd=False):
     for y, s in S.items():
         j = np.searchsorted(ids, s['ids']); ix = np.r_[np.concatenate([j + n * q for q in range(4)]), np_ + np.arange(NC)]; w = (p['decay'] or M.DECAY)[Y - y]
         N[np.ix_(ix, ix)] += w * s['N']; v[ix] += w * s['v'][p['y']]; yy += w * s['yy'][p['y']]; mm += w * s['m']
+        if p['decay_ev']:
+            e = s['ev']; je = ix[e['ix']]; x = p['decay_ev'][Y - y] - w; N[np.ix_(je, je)] += x * e['N']; v[je] += x * e['v'][p['y']]; yy += x * e['yy'][p['y']]; mm += x * e['m']
     for on, cols in ((p['shift'], SHIFTCOLS), (p['before'], BEFORE), (p['rest'], REST)):
         if not on:
             N[np_ + cols] = 0; N[:, np_ + cols] = 0; v[np_ + cols] = 0
