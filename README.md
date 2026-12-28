@@ -2,7 +2,7 @@
 
 Ratings for every NHL skater and goalie, built from who was on the ice for every shift, and what follows from them: win chances for every game, playoff odds, projections, fantasy points, contract value and prospects.
 
-**Website: https://stevengin.github.io/hockey/**
+**Website: https://stevengin.com/hockey/**
 
 ## The three numbers
 
