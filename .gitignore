@@ -1,0 +1,10 @@
+/data/
+__pycache__/
+.claude/
+output/*
+!output/value_*.csv
+!output/games.csv
+!output/playoffs.csv
+build.py
+page_data.py
+page_value.py

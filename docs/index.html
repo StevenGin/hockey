@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Hockey by the numbers</title>
+<meta name="description" content="Ratings for every NHL skater and goalie, win chances for every game, playoff odds, projections, fantasy points, contract value and prospects.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cellipse cx='16' cy='20' rx='14' ry='7' fill='%23111'/%3E%3Cellipse cx='16' cy='14' rx='14' ry='7' fill='%23444'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header>
+  <a class="brand" href="#/">Hockey by the numbers</a>
+  <nav id="nav" aria-label="Pages"></nav>
+  <div class="find"><input id="find" type="search" placeholder="Find a player" aria-label="Find a player" autocomplete="off"><div id="hits" hidden></div></div>
+</header>
+<main id="main" tabindex="-1"><p class="wait band" id="wait">Loading ratings and predictions…</p></main>
+<footer class="band">
+  <p id="asof"></p>
+  <p>Data: <a href="https://moneypuck.com/data.htm">MoneyPuck.com</a> and <a href="https://sportsdataverse.org">SportsDataverse</a> (sportsdataverse.org, <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>), changed and combined here. Ratings, chances and dollar figures are this site's own estimates. A free fan project, not connected to the NHL, its teams or its players. Not betting advice.</p>
+  <p><a href="#/how">How it works</a> · <a href="https://github.com/StevenGin/hockey">Code on GitHub</a></p>
+</footer>
+<div id="tip" role="status" hidden></div>
+<script src="app.js"></script>
+</body>
+</html>
