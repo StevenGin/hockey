@@ -26,8 +26,8 @@ def schedule(T):
 
 def one(T):
     """Regular-season team-games with features known beforehand, plus each team's latest state for games not yet played."""
-    D = V.load(root); f = V.fit(D, T - 1); G, U = games(T); pen = penalties(D, T - 1); gl = M.rate_goalies(D, T - 1); S = schedule(T); S = S[S.game_type == 'R']; ids = np.unique(U.playerId); r = V.vector(f, ids).reshape(4, -1) * np.array([1, -1, 1, -1])[:, None]; k = np.searchsorted(ids, U.playerId)
-    U['v'] = (r[0] + r[1])[k] * U.evh + r[2][k] * U.pph + r[3][k] * U.pkh + pen.reindex(U.playerId).fillna(0).values * (U.evh + U.pph + U.pkh)
+    D = V.load(root); f = V.fit(D, T - 1); G, U = games(T); pen = penalties(D, T - 1); gl = M.rate_goalies(D, T - 1); fin = M.finishing(D, T - 1); S = schedule(T); S = S[S.game_type == 'R']; ids = np.unique(U.playerId); r = V.vector(f, ids).reshape(4, -1) * np.array([1, -1, 1, -1])[:, None]; k = np.searchsorted(ids, U.playerId)
+    U['v'] = (r[0] + r[1])[k] * U.evh + r[2][k] * U.pph + r[3][k] * U.pkh + (pen.reindex(U.playerId).fillna(0).values + fin.reindex(U.playerId).fillna(0).values) * (U.evh + U.pph + U.pkh)
     P = U.groupby(['team', 'gi']).v.sum().rename('v').reset_index(); G = G.merge(P, on=['team', 'gi']); h = S.set_index('game_id'); G = G[G.game_id.isin(h.index)]; nm = pd.concat([S[['game_id', 'home']].rename(columns={'home': 'ab'}).assign(side='home'), S[['game_id', 'away']].rename(columns={'away': 'ab'}).assign(side='away')])
     pg = pd.read_parquet(OUT / f'presence_games_{T}.parquet').set_index('game_id'); G['side'] = np.where(G.team == G.game_id.map(pg.home), 'home', 'away'); G = nm.merge(G[['game_id', 'side', 'xd', 'gd', 'v']], on=['game_id', 'side'], how='left')
     G['date'] = G.game_id.map(h.date); G = G.sort_values(['ab', 'date', 'game_id']).reset_index(drop=True); q = G.groupby('ab')

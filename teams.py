@@ -30,12 +30,12 @@ KEEP = {'pph': .32, 'pkh': .45}
 
 
 def one(T):
-    D = V.load(root); f = V.fit(D, T - 1); G, U = games(T); pen = penalties(D, T - 1); gl = M.rate_goalies(D, T - 1)
+    D = V.load(root); f = V.fit(D, T - 1); G, U = games(T); pen = penalties(D, T - 1); gl = M.rate_goalies(D, T - 1); fin = M.finishing(D, T - 1)
     first = G[G.no < G.of / 2]; second = G[G.no >= G.of / 2]; n1 = first.groupby('team').size()
     u = U.merge(first[['team', 'gi']], on=['team', 'gi']).groupby(['team', 'playerId'])[['evh', 'pph', 'pkh']].sum().reset_index(); ids = u.playerId.values
     r = V.vector(f, np.unique(ids)).reshape(4, -1) * np.array([1, -1, 1, -1])[:, None]; k = np.searchsorted(np.unique(ids), ids)
-    u['off'], u['deff'] = r[0][k] * u.evh, r[1][k] * u.evh; u['pp'] = r[2][k] * u.pph; u['pk'] = r[3][k] * u.pkh; u['pen'] = pen.reindex(ids).fillna(0).values * (u.evh + u.pph + u.pkh)
-    P = u.groupby('team')[['off', 'deff', 'pp', 'pk', 'pen']].sum().div(n1, axis=0)
+    u['off'], u['deff'] = r[0][k] * u.evh, r[1][k] * u.evh; u['pp'] = r[2][k] * u.pph; u['pk'] = r[3][k] * u.pkh; u['pen'] = pen.reindex(ids).fillna(0).values * (u.evh + u.pph + u.pkh); u['fin'] = fin.reindex(ids).fillna(0).values * (u.evh + u.pph + u.pkh)
+    P = u.groupby('team')[['off', 'deff', 'pp', 'pk', 'pen', 'fin']].sum().div(n1, axis=0)
     for c, h in (('pp', 'pph'), ('pk', 'pkh')):
         m = u.groupby('team')[h].sum() / n1; P[c + '_w'] = P[c] * (m.mean() + KEEP[h] * (m - m.mean())) / m
     # Goalies: shots faced in the first half say who plays; the rating comes from earlier seasons
@@ -45,7 +45,7 @@ def one(T):
     ft = set(zip(first.team, first.game_id % 100000)); s = s[[x in ft for x in zip(s['def'], s.game_id)]]
     c = s.groupby(['def', 'goalieIdForShot']).size(); low = gl.gsax60[gl.hrs < 40].mean(); v = gl.gsax60.reindex(c.index.get_level_values(1).astype(int)).fillna(low).values
     P['goalie'] = (c * v).groupby(level=0).sum() / c.groupby(level=0).sum()
-    P['skaters'] = P[['off', 'deff', 'pp', 'pk', 'pen']].sum(axis=1); P['players'] = P.skaters + P.goalie; P['players_w'] = P.players - P.pp - P.pk + P.pp_w + P.pk_w
+    P['skaters'] = P[['off', 'deff', 'pp', 'pk', 'pen']].sum(axis=1); P['players'] = P.skaters + P.goalie; P['with_fin'] = P.players + P.fin; P['players_w'] = P.players - P.pp - P.pk + P.pp_w + P.pk_w
     O = first.groupby('team')[['xd', 'gd']].mean().add_suffix('_first').join(second.groupby('team')[['xd', 'gd']].mean().add_suffix('_rest'))
     try:
         L = games(T - 1)[0].groupby('team')[['xd', 'gd']].mean().add_suffix('_last'); O = O.join(L)
@@ -74,7 +74,7 @@ if __name__ == '__main__' and sys.argv[2] == 'rate':
     Y = 2026; G, U = games(Y); s = pd.read_csv(root / 'output/value_skaters.csv', index_col='playerId'); g = pd.read_csv(root / 'output/value_goalies.csv', index_col='playerId')
     ab = U.assign(ab=U.playerId.map(s.team)).groupby('team').ab.agg(lambda q: q.value_counts().index[0]); assert ab.is_unique and len(ab) == 32
     res = G.groupby('team').agg(gp=('gi', 'size'), xg_diff=('xd', 'mean'), goal_diff=('gd', 'mean')); res['name'] = res.index; res.index = ab[res.index]
-    s['share'] = s.gp / s.team.map(res.gp); s['F'] = s.position != 'D'; kinds = ['off82', 'def82', 'ppv', 'pkv', 'penv']
+    s['share'] = s.gp / s.team.map(res.gp); s['F'] = s.position != 'D'; kinds = ['off82', 'def82', 'ppv', 'pkv', 'penv', 'finishing']
     mins = (s.evh / s.gp * s.share).groupby([s.team, s.F]).sum(); fix = mins.groupby(level=1).transform('mean') / mins          # injuries and trades: every team gets the same total ice time
     s['k'] = s.share * fix.reindex(pd.MultiIndex.from_arrays([s.team, s.F])).values
     for c, h in (('ppv', 'pph'), ('pkv', 'pkh')):                         # penalty luck: most of a team's extra special-teams time is not expected to last

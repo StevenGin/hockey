@@ -1,5 +1,5 @@
 """Every skater and goalie who has played this season, valued in expected goals. Usage: rate_all.py <project>
-Value per 82 games = rate in each situation x the minutes the player gets there + penalties. Average at the position = 0."""
+Value per 82 games = rate in each situation x the minutes the player gets there + penalties + finishing. Average at the position = 0."""
 import sys
 from pathlib import Path
 root = Path(sys.argv[1]); sys.path.insert(0, str(root))
@@ -29,13 +29,13 @@ R = R.join(W).join(H.rename(columns={'icetime': 'wsec', 'games_played': 'wgp'}))
 wh = R.wsec / 3600; net = R.drew - R.took; av = net.groupby(R.F).transform('sum') / wh.groupby(R.F).transform('sum')
 R['pen60'] = val * (net - av * wh) / (wh + 10)
 g82 = 82 / R.gp
+fin = M.finishing(D, Y).reindex(R.index).fillna(0); R['finishing'] = fin * R.toi * 82 / 60
 R['even'] = (R.ev_off + R.ev_def) * R.evh * g82; R['off82'] = R.ev_off * R.evh * g82; R['def82'] = R.ev_def * R.evh * g82
 R['ppv'] = R.pp_off * R.pph * g82; R['pkv'] = R.pk_def * R.pkh * g82; R['penv'] = R.pen60 * R.minutes / 60 * g82
-R['value'] = R.even + R.ppv + R.pkv + R.penv; R['per60'] = R.value / (R.toi * 82 / 60); R['sofar'] = R.value * R.gp / 82
+R['value'] = R.even + R.ppv + R.pkv + R.penv + R.finishing; R['per60'] = R.value / (R.toi * 82 / 60); R['sofar'] = R.value * R.gp / 82
 sd = f[['sd_ev', 'sd_pp_off', 'sd_pk_def']].reindex(R.index); sd = sd.fillna(sd.max())
 R['pm'] = np.sqrt((sd.sd_ev * R.evh) ** 2 + (sd.sd_pp_off * R.pph) ** 2 + (sd.sd_pk_def * R.pkh) ** 2) * g82
 R['small'] = wh < 15                                          # under 15 hours over the window
-fin = M.rate(D, Y, dict(spread=1.0)).finish.reindex(R.index); R['finishing'] = fin.fillna(0) * R.toi * 82 / 60
 # Box score: what goals, assists, ice time and penalty minutes alone would say
 sk = M.window(D['skaters'], Y); a = M.wsum(sk[sk.situation == 'all'], ['games_played', 'I_F_goals', 'I_F_primaryAssists', 'I_F_secondaryAssists', 'penalityMinutes', 'icetime']).reindex(R.index)
 X = np.c_[np.ones(len(R)), a.I_F_goals / a.games_played, (a.I_F_primaryAssists + a.I_F_secondaryAssists) / a.games_played, a.icetime / a.games_played / 60, a.penalityMinutes / a.games_played]

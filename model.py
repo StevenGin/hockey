@@ -282,3 +282,15 @@ def rate_goalies(D, Y, p=None):
     G['gar60'] = G.gsax60 - r
     G['war50'] = G.gar60 * 50 / GOALS_PER_WIN
     return G
+
+
+# Share of the finishing rating that counts in Value. Finishing rated on earlier seasons was worth .71 (standard error .20) goals per
+# goal claimed, on top of the rest of Value, in 17,306 games from 2012-13 to 2026-27 (test_finishing.py)
+FINISH = .7
+
+
+def finishing(D, Y):
+    """Goals per hour from shooting better than the chances, as counted in Value; average at the position = 0."""
+    f = rate(D, Y, dict(spread=1.0)).finish; k = D['skaters']; k = k[(k.season == Y) & (k.situation == 'all')].drop_duplicates('playerId').set_index('playerId')
+    k = k[k.index.isin(f.index[f.notna()])]; g = k.F.astype(bool); v = f.reindex(k.index); mean = (v * k.icetime).groupby(g).sum() / k.icetime.groupby(g).sum()
+    F = D['skaters'].groupby('playerId').F.last().reindex(f.index).fillna(True).astype(bool); return FINISH * (f.fillna(0) - F.map(mean))

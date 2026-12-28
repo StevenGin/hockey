@@ -106,7 +106,7 @@ def test():
     json.dump({'cfg': cfg, 'years': {str(h): {k: float(v) for k, v in q.items()} for h, q in out.items()}, 'rest': {k: float(v) for k, v in mid.items()}}, open(root / 'output/project_test.json', 'w'))
 
 
-def hist(Y):
+def hist(Y, fading=True):
     from teams import penalties
     from test_value import pieces
     D = V.load(root); f = V.fit(D, Y); s = V.cross(D, Y); ids = s['ids']; n = len(ids); h = np.diag(s['N'])[:4 * n].reshape(4, n); b = V.vector(f, ids).reshape(4, -1) * np.array([1, -1, 1, -1])[:, None]; k = D['skaters'][(D['skaters'].season == Y) & (D['skaters'].situation == 'all')].set_index('playerId'); F = k.F.reindex(ids).fillna(True).values.astype(bool); gp = k.games_played.reindex(ids).values
@@ -114,9 +114,9 @@ def hist(Y):
         hh = h[(0, 1, 2, 3)[i]]
         for g in (F, ~F):
             b[i][g] -= (b[i][g] * hh[g]).sum() / max(hh[g].sum(), 1e-9)
-    p = penalties(D, Y).reindex(ids).fillna(0).values * k.icetime.reindex(ids).values / 3600; o = pd.DataFrame({'playerId': ids, 'season': Y, 'gp': gp, 'toi': k.icetime.reindex(ids).values / 60 / gp, 'offense': b[0] * h[0], 'defense': b[1] * h[1], 'special': b[2] * h[2] + b[3] * h[3], 'penalties': p, 'team': k.team.reindex(ids).values}); o['value'] = o[['offense', 'defense', 'special', 'penalties']].sum(axis=1); fade = {}
+    p = penalties(D, Y).reindex(ids).fillna(0).values * k.icetime.reindex(ids).values / 3600; o = pd.DataFrame({'playerId': ids, 'season': Y, 'gp': gp, 'toi': k.icetime.reindex(ids).values / 60 / gp, 'offense': b[0] * h[0], 'defense': b[1] * h[1], 'special': b[2] * h[2] + b[3] * h[3], 'penalties': p, 'finishing': M.finishing(D, Y).reindex(ids).fillna(0).values * k.icetime.reindex(ids).values / 3600, 'team': k.team.reindex(ids).values}); o['value'] = o[['offense', 'defense', 'special', 'penalties', 'finishing']].sum(axis=1); fade = {}
     for t in range(1, 6):
-        if Y + t <= NOW - 1 and Y >= 2011:
+        if fading and Y + t <= NOW - 1 and Y >= 2011:
             c = V.cross(D, Y + t); fade[t] = pieces(c['N'], c['v']['flurry'], c['yy']['flurry'], V.vector(f, c['ids']), 4 * len(c['ids'])); D['_cross'].pop((Y + t, 'none'))
     return o, fade
 
@@ -124,7 +124,10 @@ def hist(Y):
 def history():
     f = OUT / 'value_history.parquet'
     if ONLY:                                                 # how ratings fade comes from finished seasons and stays as it is
-        old = pd.read_parquet(f); pd.concat([old[~old.season.isin(ONLY)], *(hist(y)[0] for y in ONLY)]).to_parquet(f); return
+        old = pd.read_parquet(f)
+        with cf.ProcessPoolExecutor(min(5, len(ONLY))) as ex:
+            new = [o for o, _ in ex.map(hist, ONLY, [False] * len(ONLY))]
+        pd.concat([old[~old.season.isin(ONLY)], *new]).to_parquet(f); return
     with cf.ProcessPoolExecutor(5) as ex:
         R = list(ex.map(hist, range(2010, NOW + 1)))
     pd.concat([o for o, _ in R]).to_parquet(OUT / 'value_history.parquet'); s = {t: sum(f[t] for _, f in R if t in f) for t in range(1, 6)}; sl = {t: q[1] / q[0] for t, q in s.items()}; print('how much of a rating gap is left after 1-5 years', {t: round(v, 3) for t, v in sl.items()}, '| correlation x100', {t: round(100 * q[1] / np.sqrt(q[0] * q[2]), 2) for t, q in s.items()}); json.dump({str(t): float(v) for t, v in sl.items()}, open(root / 'output/fade.json', 'w'))
@@ -151,15 +154,15 @@ def live():
     ros['gp'] = G
     for k in STATS:
         ros[k] = P[k] * ros.gp
-    out = {}; val = R.value.reindex(P.index); fin = R.finishing.reindex(P.index).fillna(0); t = pd.read_csv(root / 'output/value_aging.csv', index_col='age'); ag = A.ages(P.index, T); evh = R.evh.reindex(P.index) / R.gp.reindex(P.index) * 82; F = (R.position.reindex(P.index) != 'D').values; cv = lambda a: np.where(F, np.interp(a, t.index, t.off_F + t.def_F), np.interp(a, t.index, t.off_D + t.def_D)); a0 = ag.fillna(27).clip(19, 39).values; yr = {}
+    out = {}; val = R.value.reindex(P.index); t = pd.read_csv(root / 'output/value_aging.csv', index_col='age'); ag = A.ages(P.index, T); evh = R.evh.reindex(P.index) / R.gp.reindex(P.index) * 82; F = (R.position.reindex(P.index) != 'D').values; cv = lambda a: np.where(F, np.interp(a, t.index, t.off_F + t.def_F), np.interp(a, t.index, t.off_D + t.def_D)); a0 = ag.fillna(27).clip(19, 39).values; yr = {}
     for h in range(1, 6):
-        u = use(P.assign(s0=np.maximum(P.s0, share.reindex(P.index).values)), c[h]); d = (cv(np.minimum(a0 + h, 39)) - cv(a0)) * evh.values; m = pd.Series(d).groupby(F).transform('mean').values; d = np.where(ag.notna(), d - m * .5, 0); yr[h] = u.assign(gp=u.share * 84, value=val.values * fade[h] + d, fin=fin.values * fade[h])
+        u = use(P.assign(s0=np.maximum(P.s0, share.reindex(P.index).values)), c[h]); d = (cv(np.minimum(a0 + h, 39)) - cv(a0)) * evh.values; m = pd.Series(d).groupby(F).transform('mean').values; d = np.where(ag.notna(), d - m * .5, 0); yr[h] = u.assign(gp=u.share * 84, value=val.values * fade[h] + d)
     # Cap: every team spends to the cap, everyone gets the minimum, the rest is shared by value above a freely available player
-    k = R.assign(tot=R.value + R.finishing, tm=R.minutes / R.gp * R.gp); rp = {g: k[(k.position == 'D') == g].sort_values('minutes', ascending=False).iloc[n:].query('gp>=5').pipe(lambda q: np.average(q.tot, weights=q.minutes)) for g, n in ((False, 12 * 32), (True, 6 * 32))}; print('freely available player, forward and defense, expected goals per 82:', rp)
+    k = R.assign(tot=R.value, tm=R.minutes / R.gp * R.gp); rp = {g: k[(k.position == 'D') == g].sort_values('minutes', ascending=False).iloc[n:].query('gp>=5').pipe(lambda q: np.average(q.tot, weights=q.minutes)) for g, n in ((False, 12 * 32), (True, 6 * 32))}; print('freely available player, forward and defense, expected goals per 82:', rp)
     gl = pd.read_csv(root / 'output/value_goalies.csv', index_col='playerId'); gb = pd.read_parquet(root / f'data/raw/box/goalie_box_{T + 1}.parquet'); gb = gb[gb.starter.fillna(False).astype(bool)].sort_values('game_date'); l20 = gb.groupby('team_abbrev').tail(20); gs = (l20.groupby('player_id').size() / 20).reindex(gl.index).fillna(0); ss = (gb.groupby('player_id').size() / gb.groupby('player_id').team_abbrev.last().map(gb.groupby('team_abbrev').size())).reindex(gl.index).fillna(0); gl['share'] = (.6 * gs + .4 * ss).clip(0, .8); gl['tm'] = gb.groupby('player_id').team_abbrev.last().reindex(gl.index); fr = gl.sort_values('minutes', ascending=False).iloc[64:]; rg = np.average(fr.saved50, weights=fr.minutes) / 50; print('spare goalie, goals saved per game', round(rg, 3))
     ga = A.ages(gl.index, T).fillna(28).values; keep = lambda h: np.clip(1 - .05 * h - .04 * np.maximum(ga + h - 34, 0), 0, 1); over = {}; share82 = {}
     for h in range(1, 6):
-        q = yr[h]; sk = np.maximum(q.value + q.fin - np.where(F, rp[False], rp[True]), 0) * q.share; go = np.maximum(gl.saved50 / 50 * fade[h] - rg, 0) * 82 * gl.share * keep(h); over[h] = (sk, go)
+        q = yr[h]; sk = np.maximum(q.value - np.where(F, rp[False], rp[True]), 0) * q.share; go = np.maximum(gl.saved50 / 50 * fade[h] - rg, 0) * 82 * gl.share * keep(h); over[h] = (sk, go)
     v = np.r_[over[1][0].values, over[1][1].values]; money = 32 * (1 - 23 * MINPAY / CAP[T + 1]); top = .20 - MINPAY / CAP[T + 1]; pool = money / v.sum()
     for _ in range(50):                                     # what the 20% maximum keeps from the best goes to everyone else
         full = pool * v >= top; pool = (money - top * full.sum()) / v[~full].sum()

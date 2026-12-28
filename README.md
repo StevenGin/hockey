@@ -8,7 +8,7 @@ Ratings for every NHL skater and goalie, built from who was on the ice for every
 
 | Number | What it says |
 |---|---|
-| **Value** | How good the player is: expected goals added over 82 games, against an average player. Rank by this one. |
+| **Value** | How good the player is: goals added over 82 games, against an average player at the position. Rank by this one. |
 | **Worth** | What that has added so far this season. |
 | **Net** | The rate per 60 minutes, whatever the ice time. |
 
@@ -16,7 +16,7 @@ Ratings for every NHL skater and goalie, built from who was on the ice for every
 
 1. **Expected goals.** A model gives every shot its chance of going in (`shot_model.py`), corrected for rinks that record shots differently (`rinks.py`).
 2. **Who was on the ice.** Shifts and shots are joined into stretches with the same players out (`presence.py`).
-3. **Ratings.** One regression explains every stretch at once, so teammates, opponents, score, shift starts, fatigue and home ice are accounted for (`value.py`). Five seasons count, recent ones more.
+3. **Ratings.** One regression explains every stretch at once, so teammates, opponents, score, shift starts, fatigue and home ice are accounted for (`value.py`). Five seasons count, recent ones more. Shooting skill is added on top at 70%, the part that held up in later seasons (`test_finishing.py`).
 4. **Games and playoffs.** Player ratings, the season so far, goalies, rest and home ice give each win chance. The rest of the season is played out 20,000 times (`predict.py`).
 5. **Projections and pay.** Scoring rates, aging and games played give points for five seasons ahead. Pay shares out the league's cap by value above a freely available player (`project.py`).
 6. **Prospects.** Scoring in other leagues is put on an NHL scale (`prospects.py`).
