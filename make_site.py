@@ -25,11 +25,16 @@ def main():
     y = PR.yearly(PR.seasons()); h = pd.read_parquet(root / 'data/clean/value_history.parquet').set_index(['playerId', 'season']).value; y['v'] = h.reindex(pd.MultiIndex.from_frame(y[['playerId', 'season']])).values; H = {i: [[int(r.season), int(r.gp), int(r.g), int(r.a), None if np.isnan(r.v) else round(r.v, 1)] for r in q.itertuples()] for i, q in y[y.playerId.isin(S.playerId)].sort_values('season').groupby('playerId')}
     # this season's own worth comes from the ratings file so every page shows one number
     k = pd.read_parquet(root / 'data/clean/skaters.parquet', columns=['playerId', 'season', 'situation', 'I_F_xGoals']); xg = k[(k.season == NOW) & (k.situation == 'all')].groupby('playerId').I_F_xGoals.sum()      # the player's own shots
+    # a free pickup: skaters outside the 12 forwards and 6 defensemen a team that play most, as in project.py. Their rate, over the player's own minutes
+    free = {}
+    for d, n in ((False, 12 * 32), (True, 6 * 32)):
+        q = S[(S.position == 'D') == d].sort_values('minutes', ascending=False).iloc[n:].query('gp >= 5'); free[d] = np.average(q.value / q.toi, weights=q.minutes)
+    S['vf'] = S.value - (S.position == 'D').map(free) * S.toi; print('free pickup, goals per 60 against average: forwards', round(free[False] * 60 / 82, 3), 'defense', round(free[True] * 60 / 82, 3))
     r1 = lambda v: round(float(v), 1); out = []
     for r in S.itertuples():
         e = js.get(r.playerId, {}); q = H.get(r.playerId, [])
         if q and q[-1][0] == NOW: q[-1][4] = r1(r.sofar)
-        out.append({'id': r.playerId, 'n': r.name, 't': r.team, 'p': r.position, 'age': r1(r.age), 'gp': r.gp, 'g': r.g, 'xg': r1(xg.get(r.playerId, 0)), 'pts': r.pts, 'min': round(r.minutes), 'toi': r1(r.toi), 'v': r1(r.value), 'w': r1(r.sofar), 'net': round(r.per60, 2), 'off': r1(r.off82), 'def': r1(r.def82), 'pp': r1(r.ppv), 'pk': r1(r.pkv), 'pen': r1(r.penv), 'fin': r1(r.finishing), 'pm': r1(r.pm), 'ag': round(r.against, 2), 'small': r.small, 'hist': q, 'inj': e.get('inj'), 'now': e.get('now'), 'ros': e.get('ros'), 'yr': e.get('yr')})
+        out.append({'id': r.playerId, 'n': r.name, 't': r.team, 'p': r.position, 'age': r1(r.age), 'gp': r.gp, 'g': r.g, 'xg': r1(xg.get(r.playerId, 0)), 'pts': r.pts, 'min': round(r.minutes), 'toi': r1(r.toi), 'v': r1(r.value), 'vf': r1(r.vf), 'w': r1(r.sofar), 'net': round(r.per60, 2), 'off': r1(r.off82), 'def': r1(r.def82), 'pp': r1(r.ppv), 'pk': r1(r.pkv), 'pen': r1(r.penv), 'fin': r1(r.finishing), 'pm': r1(r.pm), 'ag': round(r.against, 2), 'small': r.small, 'hist': q, 'inj': e.get('inj'), 'now': e.get('now'), 'ros': e.get('ros'), 'yr': e.get('yr')})
     gl = []
     for r in G.itertuples():
         e = jg.get(r.playerId, {}); gl.append({'id': r.playerId, 'n': r.name, 't': r.team, 'p': 'G', 'age': r1(r.age), 'gp': r.gp, 'min': round(r.minutes), 'v': r1(r.saved50), 'w': r1(r.gsax), 'small': r.small, 'inj': e.get('inj'), 'now': e.get('now'), 'ros': e.get('ros'), 'yr': e.get('yr')})
