@@ -3,7 +3,7 @@ shot location and type, the event before (what, where, how long ago, which team)
 each side, and off-wing. Ice time and penalty time left are kept out: the files record them differently on goals. Season is an input, so changes in how the league records shots are absorbed.
 Every shot is scored by a model that never saw its game. Shooter identity is deliberately left out.
 Also discounts shots in a flurry by the chance that an earlier one already went in (MoneyPuck's flurry adjustment).
-Usage: shot_model.py <project>"""
+Usage: shot_model.py <project> [season ...]   (trains on every season; with seasons given, only their values are replaced)"""
 import sys, time, zipfile
 from pathlib import Path
 import concurrent.futures as cf
@@ -43,5 +43,8 @@ if __name__ == '__main__':
     for Y, s in o.groupby('season'):
         z = s[fac[s.index]]
         print(Y, f'{auc(s.goal, s.x):.3f} / {auc(s.goal, s.xGoal):.3f} | {log_loss(s.goal, s.x):.4f} / {log_loss(s.goal, s.xGoal.clip(1e-6, 1 - 1e-6)):.4f} | {s.goal.sum() / s.x.sum():.2f}, {s.goal.sum() / s.xGoal.sum():.2f} | {z.goal.sum() / z.x.sum():.2f}, {z.goal.sum() / z.xGoal.sum():.2f}')
-    d[['season', 'game_id', 'id', 'time', 'team', 'x', 'xf']].to_parquet(root / 'data/clean/shot_xg.parquet')
+    f = root / 'data/clean/shot_xg.parquet'; new = d[['season', 'game_id', 'id', 'time', 'team', 'x', 'xf']]; only = [int(y) for y in sys.argv[2:]]
+    if only and f.exists():
+        old = pd.read_parquet(f); new = pd.concat([old[~old.season.isin(only)], new[new.season.isin(only)]])
+    new.to_parquet(f)
     print('flurry discount', round(1 - o.xf.sum() / o.x.sum(), 3), 'seconds', round(time.time() - t0))

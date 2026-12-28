@@ -43,7 +43,7 @@ R['box'] = np.nan
 for g in (True, False):
     m = (R.F == g).values; q = m & ~R.small.values; ww = np.sqrt(R.wgp.values[q]); c = np.linalg.lstsq(X[q] * ww[:, None], R.value.values[q] * ww, rcond=None)[0]; R.loc[m, 'box'] = X[m] @ c
 R['gap'] = R.value - R.box
-R['age'] = (pd.Timestamp('2026-12-27') - A.birth().reindex(R.index)).dt.days / 365.25
+R['age'] = (pd.Timestamp.now().normalize() - A.birth().reindex(R.index)).dt.days / 365.25
 t = pd.read_csv(root / 'output/value_aging.csv', index_col='age'); an = A.ages(R.index, Y + 1).clip(19, 39)
 d = pd.Series(np.where(R.F, np.interp(an, t.index, t.off_F + t.def_F), np.interp(an, t.index, t.off_D + t.def_D)), R.index).where(an.notna())
 for g in (True, False):
@@ -54,10 +54,10 @@ cols = ['name', 'team', 'position', 'age', 'gp', 'g', 'pts', 'minutes', 'toi', '
 R[cols].sort_values('value', ascending=False).round(3).to_csv(root / 'output/value_skaters.csv', index_label='playerId', encoding='utf-8-sig')
 G = M.rate_goalies(D, Y); gc = D['goalies'][(D['goalies'].season == Y) & (D['goalies'].situation == 'all')].set_index('playerId')
 G = G.loc[G.index.isin(gc.index[gc.icetime > 0])].copy(); G['gp'] = gc.games_played; G['minutes'] = gc.icetime / 60; G['gsax'] = gc.xGoals - gc.goals; G['saved50'] = G.gsax60 * 50
-G['age'] = (pd.Timestamp('2026-12-27') - A.birth().reindex(G.index)).dt.days / 365.25; G['small'] = G.hrs < 15; G['name'] = N.repair(root, G.name)
+G['age'] = (pd.Timestamp.now().normalize() - A.birth().reindex(G.index)).dt.days / 365.25; G['small'] = G.hrs < 15; G['name'] = N.repair(root, G.name)
 G[['name', 'team', 'age', 'gp', 'minutes', 'gsax', 'saved50', 'small']].sort_values('saved50', ascending=False).round(3).to_csv(root / 'output/value_goalies.csv', index_label='playerId', encoding='utf-8-sig')
 print(len(R), 'skaters', len(G), 'goalies; small samples', R.small.sum(), G.small.sum(), '| no age', R.age.isna().sum(), '| xG per penalty', round(val, 3), '| even-strength xG per 60', round(ev, 2))
 pd.set_option('display.width', 250); big = R[~R.small]; c = ['name', 'team', 'position', 'gp', 'toi', 'shift', 'value', 'pm', 'off82', 'def82', 'ppv', 'pkv', 'penv', 'finishing', 'against', 'faced', 'gap', 'change']
 for t2, q in (('TOP', big.nlargest(14, 'value')), ('BOTTOM', big.nsmallest(5, 'value')), ('TOP D', big[~big.F].nlargest(8, 'value')), ('SHUTDOWN D', big[~big.F].nlargest(8, 'def82')), ('SHUTDOWN F', big[big.F].nlargest(8, 'def82')), ('GAP F', big[big.F].nlargest(6, 'gap')), ('GAP D', big[~big.F].nlargest(6, 'gap')), ('IMPROVE', big.nlargest(4, 'change')), ('DECLINE', big.nsmallest(4, 'change'))):
     print(t2); print(q[c].round({'against': 2, 'faced': 2, **{x: 1 for x in c[4:] if x not in ('against', 'faced')}}).to_string(index=False))
-print('sd of value', R.value.std().round(2), 'median +-', R.pm.median().round(2), 'correlation with old ratings', big.value.corr(pd.read_csv(root / 'output/skaters.csv').set_index('playerId').war82).round(3))
+print('sd of value', R.value.std().round(2), 'median +-', R.pm.median().round(2))

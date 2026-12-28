@@ -1,6 +1,6 @@
 """Who was on the ice against whom. Joins SportsDataverse shifts (CC BY 4.0) to MoneyPuck shots and saves, per season,
 the regression cross-products for 5v5 expected goals: every attacker, every defender, score state and home ice.
-Usage: stints.py <project>"""
+Usage: stints.py <project> [season ...]   (given seasons only: the others are kept as they are)"""
 import sys, zipfile, time
 from pathlib import Path
 import numpy as np
@@ -21,21 +21,22 @@ def faceoffs_of(root, Y):
     return fo.assign(z=np.where(fo.zone_code == 'N', 0, np.where((fo.zone_code == 'O') == own, 1, 2)))
 
 
-def shots_table(root):
+def shots_table(root, only=()):
     """Shots with xRaw (MoneyPuck's value) and xGoal (corrected). For some seasons MoneyPuck's xG just after offensive-zone
     faceoffs is far above the goals scored. Where a season's error in a window is beyond 3 standard errors, that window's
     xG is scaled to match goals (relative to the season's overall goals / xG)."""
     f = root / 'data/clean/shots.parquet'
-    if f.exists():
-        return
+    only = set(only) if f.exists() else set()
     import pyarrow.csv as pc
     cols = ['season', 'game_id', 'time', 'team', 'xGoal', 'goal', 'homeSkatersOnIce', 'awaySkatersOnIce', 'shooterPlayerId', 'goalieIdForShot', 'shotOnEmptyNet']
     t = []
-    for n in ('shots_2007-2025.zip', 'shots_2026.zip'):
+    for n in ('shots_2007-2025.zip', 'shots_2026.zip')[1 if only == {2026} else 0:]:
         z = zipfile.ZipFile(root / 'data/raw' / n)
         with z.open(z.namelist()[0]) as h:
             t.append(pc.read_csv(h, convert_options=pc.ConvertOptions(include_columns=cols)).to_pandas())
     d = pd.concat(t); d = d[d.game_id.between(20000, 29999) & (d.season >= 2009)]
+    if only:
+        d = d[d.season.isin(only)]
     out, table = [], []
     for Y, s in d.groupby('season'):
         fo = faceoffs_of(root, Y)
@@ -52,7 +53,10 @@ def shots_table(root):
                 m.loc[c, 'xGoal'] = m.xRaw[c] * g / x
             table.append((Y, f'{a}-{b}s', int(c.sum()), int(g), round(x, 1), round(g / x, 2), round(zscore, 1), 'corrected' if abs(zscore) > 3 else ''))
         out.append(m.drop(columns=['t0', 'z']))
-    pd.DataFrame(table, columns=['season', 'window', 'shots', 'goals', 'xg', 'ratio', 'z', 'action']).to_csv(root / 'output/xg_correction.csv', index=False)
+    if only:
+        old = pd.read_parquet(f); out.insert(0, old[~old.season.isin(only)])
+    else:
+        pd.DataFrame(table, columns=['season', 'window', 'shots', 'goals', 'xg', 'ratio', 'z', 'action']).to_csv(root / 'output/xg_correction.csv', index=False)
     pd.concat(out).to_parquet(f)
 
 def one_season(args):
@@ -150,8 +154,8 @@ def one_season(args):
 if __name__ == '__main__':
     import concurrent.futures as cf
     root = Path(sys.argv[1]); t0 = time.time()
-    shots_table(root); print('shots ready', round(time.time() - t0), 's', flush=True)
-    todo = [int(y) for y in sys.argv[2:]] or range(2009, 2027)
+    todo = [int(y) for y in sys.argv[2:]]; shots_table(root, todo); print('shots ready', round(time.time() - t0), 's', flush=True)
+    todo = todo or range(2009, 2027)
     with cf.ProcessPoolExecutor(8) as ex:
         for r in ex.map(one_season, [(str(root), y) for y in todo]):
             print(r, round(time.time() - t0), 's', flush=True)

@@ -1,11 +1,11 @@
-"""Win chances for every game, and the playoff race. Usage: predict.py <project> build | test | live
+"""Win chances for every game, and the playoff race. Usage: predict.py <project> build [season ...] | test | live
 build: for every game since 2010-11, what was known beforehand: the players' ratings from earlier seasons at their recent ice time,
        the team's expected goals and goals so far, the starting goalie's rating from earlier seasons, rest and home ice.
 test:  fitted on seasons to 2018-19, checked on 2019-20 to 2025-26; the playoff race is replayed from the midpoint of past seasons.
 live:  every remaining game and 20,000 simulated finishes of this season."""
 import sys, time, json
 from pathlib import Path
-root = Path(sys.argv[1]); mode = sys.argv[2] if len(sys.argv) > 2 else ''; sys.path.insert(0, str(root)); sys.argv[2:] = ['x']
+root = Path(sys.argv[1]); mode = sys.argv[2] if len(sys.argv) > 2 else ''; ONLY = [int(y) for y in sys.argv[3:]]; sys.path.insert(0, str(root)); sys.argv[2:] = ['x']
 import concurrent.futures as cf
 import numpy as np, pandas as pd
 import model as M, value as V
@@ -146,7 +146,10 @@ if __name__ == '__main__':
     t0 = time.time()
     if mode == 'build':
         with cf.ProcessPoolExecutor(6) as ex:
-            pd.concat(ex.map(one, range(2010, NOW + 1))).to_parquet(OUT / '_pregame.parquet')
+            new = pd.concat(ex.map(one, ONLY or range(2010, NOW + 1)))
+        if ONLY:
+            old = pd.read_parquet(OUT / '_pregame.parquet'); new = pd.concat([old[~old.season.isin(ONLY)], new])
+        new.to_parquet(OUT / '_pregame.parquet')
     elif mode == 'test':
         test()
     elif mode == 'live':

@@ -1,11 +1,11 @@
-"""Player projections. Usage: project.py <project> history | test | live
+"""Player projections. Usage: project.py <project> history [season ...] | test | live
 history: each player's value in every past season, and how fast ratings fade over one to five years.
 test:    games, goals, assists and the other counting stats, for the rest of a season and one to five years out, against repeating last season.
 live:    the rest of this season, the next five, value and a fair share of the salary cap for each year.
 Settings are chosen on seasons to 2018-19 and checked on 2019-20 to 2025-26."""
 import sys, time, json
 from pathlib import Path
-root = Path(sys.argv[1]); mode = sys.argv[2] if len(sys.argv) > 2 else ''; sys.path.insert(0, str(root)); sys.argv[2:] = ['x']
+root = Path(sys.argv[1]); mode = sys.argv[2] if len(sys.argv) > 2 else ''; ONLY = [int(y) for y in sys.argv[3:]]; sys.path.insert(0, str(root)); sys.argv[2:] = ['x']
 import concurrent.futures as cf
 import numpy as np, pandas as pd
 import model as M, value as V, aging as A
@@ -122,6 +122,9 @@ def hist(Y):
 
 
 def history():
+    f = OUT / 'value_history.parquet'
+    if ONLY:                                                 # how ratings fade comes from finished seasons and stays as it is
+        old = pd.read_parquet(f); pd.concat([old[~old.season.isin(ONLY)], *(hist(y)[0] for y in ONLY)]).to_parquet(f); return
     with cf.ProcessPoolExecutor(5) as ex:
         R = list(ex.map(hist, range(2010, NOW + 1)))
     pd.concat([o for o, _ in R]).to_parquet(OUT / 'value_history.parquet'); s = {t: sum(f[t] for _, f in R if t in f) for t in range(1, 6)}; sl = {t: q[1] / q[0] for t, q in s.items()}; print('how much of a rating gap is left after 1-5 years', {t: round(v, 3) for t, v in sl.items()}, '| correlation x100', {t: round(100 * q[1] / np.sqrt(q[0] * q[2]), 2) for t, q in s.items()}); json.dump({str(t): float(v) for t, v in sl.items()}, open(root / 'output/fade.json', 'w'))

@@ -95,8 +95,11 @@ if __name__ == '__main__':
     t0 = time.time(); mode = sys.argv[2]
     if mode == 'build':
         with cf.ProcessPoolExecutor(6) as ex:
-            R = list(ex.map(build, range(2009, 2027)))
-        S, P = pd.concat([a for a, _ in R], ignore_index=True), pd.concat([b for _, b in R], ignore_index=True); S.to_parquet(OUT / '_schedule.parquet'); P.to_parquet(OUT / '_playergames.parquet')
+            only = [int(y) for y in sys.argv[3:]]; R = list(ex.map(build, only or range(2009, 2027)))
+        S, P = pd.concat([a for a, _ in R], ignore_index=True), pd.concat([b for _, b in R], ignore_index=True)
+        if only:                                             # keep the other seasons as they are
+            S, P = (pd.concat([o[~o.season.isin(only)], q], ignore_index=True) for o, q in ((pd.read_parquet(OUT / '_schedule.parquet'), S), (pd.read_parquet(OUT / '_playergames.parquet'), P)))
+        S.to_parquet(OUT / '_schedule.parquet'); P.to_parquet(OUT / '_playergames.parquet')
         print(S.groupby('season')[['b2b', 'km', 'rest', 'in6']].mean().round(2).iloc[::4].to_string()); print('km per team-season', (S[S.season == 2024].groupby('team').km.sum()).describe().round(0).to_dict()); print('games back after 5+ missed', (P.since == 0).sum(), 'hits per player game', P.hits.mean().round(2), P.taken.mean().round(2))
         n = P.groupby(['season', 'playerId']); q = n[['hits', 'taken', 'h']].sum(); q['gone'] = n.out.sum(); q.reset_index().to_parquet(OUT / 'physical.parquet')
     elif mode == 'games':

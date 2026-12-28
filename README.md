@@ -33,43 +33,23 @@ Ratings for every NHL skater and goalie, built from who was on the ice for every
 
 Limits: contract figures are estimates of worth, not checked against real salaries, because no free salary data was found. Prospects who have not played an NHL game are not in the data. The shot model is about as accurate as MoneyPuck's, not better.
 
-## Run it yourself
+## Update the site
 
-Python 3.11 or later: `pip install numpy pandas scipy scikit-learn pyarrow`. Downloads take about 3 GB and are not included here.
-
-`download.ps1` (Windows PowerShell) gets the files listed on [MoneyPuck's data page](https://moneypuck.com/data.htm); elsewhere, download them into `data/raw` by hand. Then, with `.` as the project folder:
+On Windows, open PowerShell in this folder and run:
 
 ```
-python download_shifts.py .
-python download_extra.py . --players
-python prepare.py .
-python stints.py .
-python shot_model.py .
-python extras.py .
-python presence.py .
-python context.py . build
-python signals.py . rink
-python rinks.py . build
-python age_value.py .
-python rate_all.py .
-python situations.py . rate
-python teams.py . rate
-python test_value.py . test
-python project.py . history
-python project.py . test
-python predict.py . build
-python predict.py . test
-python predict.py . live
-python project.py . live
-python prospects.py . test
-python prospects.py . live
-python make_site.py .
+.\update.cmd
 ```
 
-`predict.py . live` has to run before `project.py . live`, which uses its schedule. The site is plain files in `docs`; to see it locally, run `python -m http.server --directory docs`. Scripts named `test_`, `tune`, `validate`, `compare` and `_lab` are the experiments behind the choices.
+It downloads new games, rebuilds this season's numbers, checks them and publishes the website. A normal update takes about 4 minutes plus the download. If a step fails or the numbers look wrong, nothing is published and it says why.
 
-The season is set by `NOW = 2026` (2026-27) in several scripts. Download scripts skip files that already exist, so delete this season's files in `data/raw` first to refresh them. The site does not update itself: numbers change when these steps are run again and pushed.
+- `--no-publish` does everything except publish.
+- `--no-download` reuses the files already here.
+- `--full` rebuilds and retests every season. This happens by itself the first time, and downloads about 1.5 GB.
 
+It needs Python 3.13 and Git, and sets up its Python packages in `.hockey-python` in your user folder. On other systems: `pip install -r requirements.txt`, then `python -X utf8 update.py`. Publishing only works for someone who can push to this repository.
+
+The steps and their order are in `update.py`; each script says at the top what it does. Scripts named `test_`, `tune`, `validate`, `compare` and `_lab` are the experiments behind the choices. Everything is set up for 2026-27 and has to be moved to the next season by hand.
 ## Data and credit
 
 - [MoneyPuck.com](https://moneypuck.com/data.htm): shots and player totals. Free for non-commercial use with credit.
