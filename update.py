@@ -8,7 +8,7 @@ from pathlib import Path
 import concurrent.futures as cf
 root = Path(__file__).resolve().parent; SITE = root / 'docs/data'; LOG = root / 'logs'; NOW = 2026
 FILES = ['players', 'situations', 'teams', 'games', 'prospects', 'tests']
-RESULTS = ['docs/data', *(f'output/value_{k}.csv' for k in ('skaters', 'goalies', 'teams', 'situations', 'aging', 'test')), 'output/games.csv', 'output/playoffs.csv']
+RESULTS = ['docs/data', *(f'output/value_{k}.csv' for k in ('skaters', 'goalies', 'teams', 'shares', 'situations', 'aging', 'test')), 'output/games.csv', 'output/playoffs.csv']
 
 
 class Stop(Exception):

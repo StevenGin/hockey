@@ -81,6 +81,9 @@ if __name__ == '__main__' and sys.argv[2] == 'rate':
         m = U.groupby('team')[h].sum(); m = m / G.groupby('team').size(); m.index = ab[m.index]; s[c] *= s.team.map((m.mean() + KEEP[h] * (m - m.mean())) / m)
     T = s[kinds].mul(s.k, axis=0).groupby(s.team).sum().rename(columns={'off82': 'offense', 'def82': 'prevented', 'ppv': 'power_play', 'pkv': 'penalty_kill', 'penv': 'penalties'})
     T['goalies'] = (g.saved50 / 50 * 82 * g.minutes).groupby(g.team).sum() / g.minutes.groupby(g.team).sum()
-    T = T - T.mean(); T['total'] = T.sum(axis=1); T = T.join(res); T['xg_diff'] *= 82; T['goal_diff'] *= 82; T['rank'] = T.total.rank(ascending=False).astype(int)
+    # each player's part of the total, in wins: 6 goals to a win. What an average team's players add is taken off by ice time, so a team's parts add up to its total
+    parts = s[kinds].mul(s.k, axis=0).sum(axis=1); ice = s.k * s.toi; a = pd.DataFrame({'team': s.team, 'goals': parts - T.drop(columns='goalies').sum(axis=1).mean() * ice / ice.groupby(s.team).transform('sum')})
+    ice = g.minutes / g.minutes.groupby(g.team).transform('sum'); b = pd.DataFrame({'team': g.team, 'goals': (g.saved50 / 50 * 82 - T.goalies.mean()) * ice}); A = pd.concat([a, b]); A['wins'] = A.goals / 6; A.index.name = 'playerId'; print('average team before centring, goals', T.mean().sum().round(2))
+    T = T - T.mean(); T['total'] = T.sum(axis=1); assert np.allclose(A.groupby('team').goals.sum().reindex(T.index), T.total); A[['team', 'wins']].round(4).to_csv(root / 'output/value_shares.csv'); T = T.join(res); T['xg_diff'] *= 82; T['goal_diff'] *= 82; T['rank'] = T.total.rank(ascending=False).astype(int)
     T['best'] = [s[(s.team == t) & ~s.small].nlargest(1, 'value').name.iloc[0] for t in T.index]
     T.sort_values('rank').round(2).to_csv(root / 'output/value_teams.csv', index_label='team', encoding='utf-8-sig'); print(T.sort_values('rank').round(1).to_string()); print('minutes fix', fix.min().round(2), fix.max().round(2), '| correlation with xG diff, goal diff', T.total.corr(T.xg_diff).round(2), T.total.corr(T.goal_diff).round(2))
