@@ -6,7 +6,7 @@ from pathlib import Path
 root = Path(sys.argv[1]); sys.path.insert(0, str(root))
 import concurrent.futures as cf
 import numpy as np, pandas as pd
-import value as V, aging as A
+import value as V, aging as A, prospects
 FEAT = ['tries', 'close', 'goals', 'first', 'hits', 'blocks', 'take', 'give', 'pen', 'pp', 'pk', 'own', 'draws']; KF, KD = 4, 3
 
 
@@ -32,7 +32,7 @@ def kmeans(X, k):
 
 
 def size(f):
-    b = pd.read_parquet(root / 'data/clean/bios.parquet').drop_duplicates('playerId').set_index('playerId').reindex(f.index.get_level_values(0)); f['cm'], f['kg'] = b.h.values, b.w.values; f = f[f.cm.notna() & f.kg.notna()].copy()
+    b = prospects.read()[0].reindex(f.index.get_level_values(0)); f['cm'], f['kg'] = b.h.values, b.w.values; f = f[f.cm.notna() & f.kg.notna()].copy()
     for F in (True, False):
         m = (f.F == F).values; h, w = f.cm[m], f.kg[m]; k = np.polyfit(h, w, 1); f.loc[m, 'tall'] = (h - h.mean()) / 5; f.loc[m, 'heavy'] = (w - np.polyval(k, h)) / 5          # per 5 cm, and per 5 kg more than usual for the height
     return f
