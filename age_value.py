@@ -1,5 +1,5 @@
 """Aging on the new ratings: how even-strength expected goals next season differ from the rating, by age.
-The numbers are changes in one year. To look several years ahead, add up the years (project.growth).
+The numbers are changes in one year. Projections several years ahead are measured on their own in growth.py.
 Fitted on target seasons to 2018, tested on 2019-20 to 2025-26, then refitted on all for the published projection.
 Usage: age_value.py <project>"""
 import sys

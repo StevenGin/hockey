@@ -92,7 +92,7 @@ def main():
     stage('Who was on the ice', 'stints.py' + y); stage('Every shift', 'presence.py' + y)
     stage('Schedule and travel', 'context.py build' + y); stage('Rink differences', 'signals.py rink'); stage('Rink corrections', 'rinks.py build')
     if full:
-        stage('Aging', 'age_value.py'); stage('How ratings last', 'growth.py', 'test_growth.py', 'goalie_growth.py')
+        stage('Aging', 'age_value.py'); stage('How ratings last', 'growth.py', 'goalie_growth.py')
     stage('Player ratings', 'rate_all.py')
     if full:
         stage('Testing the ratings', 'test_value.py test'); stage('Past seasons', 'project.py history')
