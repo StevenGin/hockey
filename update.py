@@ -83,7 +83,7 @@ def main():
     if dt.date.today() >= dt.date(NOW + 1, 7, 15):
         raise Stop(f'This version is set up for {NOW}-{NOW - 1999} only. The scripts need moving to the new season first.')
     LOG.mkdir(exist_ok=True); (root / 'output').mkdir(exist_ok=True); clean = root / 'data/clean'; old = read()
-    need = [clean / 'shots.parquet', clean / 'shot_xg.parquet', clean / f'presence_{NOW - 1}.npz', clean / '_schedule.parquet', clean / '_pregame.parquet', clean / 'value_history.parquet', *(root / 'output' / f for f in ('value_aging.csv', 'value_test.csv', 'fade.json', 'growth.json', 'goalie_growth.json', 'predict_test.json', 'project_test.json', 'prospects_test.json'))]
+    need = [clean / 'shots.parquet', clean / 'shot_xg.parquet', clean / f'presence_{NOW - 1}.npz', clean / '_schedule.parquet', clean / '_pregame.parquet', clean / 'value_history.parquet', clean / '_trajectory.pkl', *(root / 'output' / f for f in ('value_aging.csv', 'value_test.csv', 'fade.json', 'growth.json', 'goalie_growth.json', 'predict_test.json', 'project_test.json', 'prospects_test.json'))]
     full = '--full' in args or not all(f.exists() for f in need); y = '' if full else f' {NOW}'
     print('Rebuilding every season. This takes much longer than a normal update.' if full else 'Updating this season.', flush=True)
     if '--no-download' not in args:
@@ -92,14 +92,14 @@ def main():
     stage('Who was on the ice', 'stints.py' + y); stage('Every shift', 'presence.py' + y)
     stage('Schedule and travel', 'context.py build' + y); stage('Rink differences', 'signals.py rink'); stage('Rink corrections', 'rinks.py build')
     if full:
-        stage('Aging', 'age_value.py'); stage('How ratings last', 'growth.py', 'goalie_growth.py')
+        stage('Aging', 'age_value.py'); stage('How ratings last', 'growth.py', 'goalie_growth.py'); stage('Player paths', 'trajectory.py')
     stage('Player ratings', 'rate_all.py')
     if full:
         stage('Testing the ratings', 'test_value.py test'); stage('Past seasons', 'project.py history')
         stage('Testing predictions', 'predict.py build'); stage('Testing projections', 'predict.py test', 'project.py test', 'prospects.py test')
-        stage('Situations and teams', 'situations.py rate', 'teams.py rate')
+        stage('Situations and teams', 'situations.py rate', 'teams.py rate', 'trajectory.py live')
     else:
-        stage('Situations, teams and games', 'situations.py rate', 'teams.py rate', 'predict.py build' + y, 'project.py history' + y)
+        stage('Situations, teams and games', 'situations.py rate', 'teams.py rate', 'predict.py build' + y, 'project.py history' + y, 'trajectory.py live')
     stage('Predictions', 'predict.py live', 'prospects.py live'); stage('Projections and pay', 'project.py live'); stage('Website', 'make_site.py')
     new = read(); bad = check(new, old); through = new['games']['through']; done = sum(g[5] is not None for g in new['games']['games'])
     if bad:

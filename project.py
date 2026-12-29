@@ -36,8 +36,24 @@ def rates(y, T, stat, w, k, mix=0.):
     q = y[(y.season <= T) & (y.season > T - 5)]; d = w ** (T - q.season.values); v = q[stat].values if not mix else (1 - mix) * q.g.values + mix * q.xg.values; f = pd.DataFrame({'playerId': q.playerId.values, 'D': q.D.values, 's': d * v, 'n': d * q.gp.values}).groupby(['playerId', 'D'], as_index=False).sum(); mu = f.groupby('D')[['s', 'n']].transform('sum'); low = .7 * mu.s / mu.n; return pd.Series(((f.s + k * low) / (f.n + k)).values, f.playerId)
 
 
+def rating(T, memo={}):
+    """Value per 82 after season T, pulled toward zero after few games."""
+    if not memo:
+        q = pd.read_parquet(OUT / 'value_history.parquet').drop_duplicates(['playerId', 'season']); q['v'] = q.value * 82 / (q.gp + 10); memo.update({t: g.set_index('playerId').v for t, g in q.groupby('season')})
+    return memo.get(T, pd.Series(dtype=float))
+
+
+def chance(X, b): return 1 / (1 + np.exp(-np.clip(X @ b, -30, 30)))
+
+
+def likely(X, t):
+    """Logistic fit for shares between 0 and 1."""
+    from scipy.optimize import minimize
+    f = lambda b: (np.logaddexp(0, X @ b).sum() - t @ (X @ b) + .05 * (b[1:] ** 2).sum(), X.T @ (chance(X, b) - t) + np.r_[0, .1 * b[1:]]); return minimize(f, np.zeros(X.shape[1]), jac=True, method='L-BFGS-B').x
+
+
 def state(y, T, cfg):
-    q = y[y.season == T].set_index('playerId'); P = pd.DataFrame({s: rates(y, T, s, *cfg[s]) for s in STATS}); L = lambda t: y[y.season == t].set_index('playerId').gp.reindex(P.index).fillna(0) / LEN.get(t, 82); P['s0'], P['s1'], P['s2'] = L(T), L(T - 1), L(T - 2); P['toi'] = rates(y, T, 'toi', .5, 5); P['D'] = y.groupby('playerId').D.last().reindex(P.index); P['age'] = A.ages(P.index, T).fillna(27).values
+    q = y[y.season == T].set_index('playerId'); P = pd.DataFrame({s: rates(y, T, s, *cfg[s]) for s in STATS}); L = lambda t: y[y.season == t].set_index('playerId').gp.reindex(P.index).fillna(0) / LEN.get(t, 82); P['s0'], P['s1'], P['s2'] = L(T), L(T - 1), L(T - 2); P['toi'] = rates(y, T, 'toi', .5, 5); P['D'] = y.groupby('playerId').D.last().reindex(P.index); P['age'] = A.ages(P.index, T).fillna(27).values; P['v'] = rating(T).reindex(P.index).fillna(-2)
     return P[P.s0 > 0]
 
 
@@ -46,7 +62,7 @@ def design(P, s):
 
 
 def design_gp(P):
-    a = (P.age - 27) / 5; pts = P.g + P.a; return np.c_[np.ones(len(P)), P.s0, P.s1, P.s2, a, a ** 2, P.toi / 20, pts, P.D, P.s0 * a, P.toi / 20 * a, np.maximum(P.age - 33, 0) / 5]
+    a = (P.age - 27) / 5; pts = P.g + P.a; return np.c_[np.ones(len(P)), P.s0, P.s1, P.s2, a, a ** 2, P.toi / 20, pts, P.D, P.s0 * a, P.toi / 20 * a, np.maximum(P.age - 33, 0) / 5, P.v / 5, P.v / 5 * a, P.v / 5 * np.maximum(P.age - 33, 0) / 5]
 
 
 def solve(X, y, w):
@@ -66,11 +82,11 @@ def rows(y, cfg, h, Ts):
 
 
 def fitall(R):
-    c = {s: solve(design(R[R.n > 0], s), (R[s + '_t'] / R.n)[R.n > 0].values, R.n[R.n > 0].values) for s in STATS}; c['gp'] = solve(design_gp(R), R.gp_t.values, np.ones(len(R))); return c
+    c = {s: solve(design(R[R.n > 0], s), (R[s + '_t'] / R.n)[R.n > 0].values, R.n[R.n > 0].values) for s in STATS}; X = design_gp(R); c['gp'] = likely(X, R.gp_t.values); c['in'] = likely(X, (R.n > 0).values.astype(float)); return c          # share of games, and any games at all
 
 
 def use(P, c):
-    o = pd.DataFrame({s: np.maximum(design(P, s) @ c[s], 0) for s in STATS}, index=P.index); o['share'] = np.clip(design_gp(P) @ c['gp'], 0, .98); return o
+    o = pd.DataFrame({s: np.maximum(design(P, s) @ c[s], 0) for s in STATS}, index=P.index); X = design_gp(P); o['share'] = np.minimum(chance(X, c['gp']), .98); o['stay'] = np.maximum(chance(X, c['in']), o.share); return o
 
 
 def pick(y):
@@ -154,11 +170,12 @@ def live():
     ros['gp'] = G
     for k in STATS:
         ros[k] = P[k] * ros.gp
-    out = {}; val = R.value.reindex(P.index); ag = A.ages(P.index, T); evh = R.evh.reindex(P.index) / R.gp.reindex(P.index) * 82; F = (R.position.reindex(P.index) != 'D').values; keep_ = json.load(open(root / 'output/growth.json')); q = R.reindex(P.index); even, special = (q[c_].sum(axis=1).values for c_ in (['off82', 'def82', 'penv', 'finishing'], ['ppv', 'pkv'])); yr = {}
+    out = {}; val = R.value.reindex(P.index); ag = A.ages(P.index, T); evh = R.evh.reindex(P.index) / R.gp.reindex(P.index) * 82; F = (R.position.reindex(P.index) != 'D').values; keep_ = json.load(open(root / 'output/growth.json')); q = R.reindex(P.index); even, special = (q[c_].sum(axis=1).values for c_ in (['off82', 'def82', 'penv', 'finishing'], ['ppv', 'pkv'])); yr = {}; P['v'] = (R.value * R.gp / (R.gp + 10)).reindex(P.index); path = pd.read_csv(OUT / '_trajectory.csv', index_col='playerId').reindex(P.index).fillna(0)
+    k = R.assign(tot=R.value, tm=R.minutes / R.gp * R.gp); rp = {g: k[(k.position == 'D') == g].sort_values('minutes', ascending=False).iloc[n:].query('gp>=5').pipe(lambda q: np.average(q.tot, weights=q.minutes)) for g, n in ((False, 12 * 32), (True, 6 * 32))}; print('freely available player, forward and defense, expected goals per 82:', rp); low = np.where(F, rp[False], rp[True])
     for h in range(1, 6):
-        u = use(P.assign(s0=np.maximum(P.s0, share.reindex(P.index).values)), c[h]); k_ = keep_[str(h)]; d = np.where(ag.notna(), np.where(F, *(np.interp(ag.fillna(27), keep_['ages'], k_[p_]) for p_ in 'FD')) * evh.values, 0); yr[h] = u.assign(gp=u.share * 84, value=k_['even'] * even + k_['special'] * special + d)
+        u = use(P.assign(s0=np.maximum(P.s0, share.reindex(P.index).values)), c[h]); k_ = keep_[str(h)]; d = np.where(ag.notna(), np.where(F, *(np.interp(ag.fillna(27), keep_['ages'], k_[p_]) for p_ in 'FD')) * evh.values, 0); w = path[f'off{h}'] + path[f'def{h}']; w = (w - (w * evh).groupby(F).transform('sum') / evh.groupby(F).transform('sum')).fillna(0).values * evh.values          # what the recent path adds (trajectory.py)
+        v = k_['even'] * even + k_['special'] * special + d + w; yr[h] = u.assign(gp=u.share * 84, value=v, shown=u.stay * v + (1 - u.stay) * np.minimum(v, low))          # shown: out of the league counts as a freely available player
     # Cap: every team spends to the cap, everyone gets the minimum, the rest is shared by value above a freely available player
-    k = R.assign(tot=R.value, tm=R.minutes / R.gp * R.gp); rp = {g: k[(k.position == 'D') == g].sort_values('minutes', ascending=False).iloc[n:].query('gp>=5').pipe(lambda q: np.average(q.tot, weights=q.minutes)) for g, n in ((False, 12 * 32), (True, 6 * 32))}; print('freely available player, forward and defense, expected goals per 82:', rp)
     gl = pd.read_csv(root / 'output/value_goalies.csv', index_col='playerId'); gb = pd.read_parquet(root / f'data/raw/box/goalie_box_{T + 1}.parquet'); gb = gb[gb.starter.fillna(False).astype(bool)].sort_values('game_date'); l20 = gb.groupby('team_abbrev').tail(20); gs = (l20.groupby('player_id').size() / 20).reindex(gl.index).fillna(0); ss = (gb.groupby('player_id').size() / gb.groupby('player_id').team_abbrev.last().map(gb.groupby('team_abbrev').size())).reindex(gl.index).fillna(0); gl['share'] = (.6 * gs + .4 * ss).clip(0, .8); gl['tm'] = gb.groupby('player_id').team_abbrev.last().reindex(gl.index); fr = gl.sort_values('minutes', ascending=False).iloc[64:]; rg = np.average(fr.saved50, weights=fr.minutes) / 50; print('spare goalie, goals saved per game', round(rg, 3))
     ga = A.ages(gl.index, T).fillna(28).values; import goalie_growth as GG; gg = json.load(open(root / 'output/goalie_growth.json')); gk = gg['keep']; gshare = {h: GG.share(gg['share'], gl.share, ga, gl.saved50, h) for h in range(1, 6)}; over = {}; share82 = {}
     for h in range(1, 6):
@@ -170,7 +187,7 @@ def live():
     pct = lambda v, h: np.minimum(MINPAY / CAP[T + h] + pool * v, .20)
     names = R[['name', 'team', 'position']]; rec = []
     for i, p in enumerate(P.index):
-        n = now.loc[p]; q = st[p]; e = {'id': int(p), 'inj': None if not isinstance(q, tuple) else [q[0], q[1], q[2]], 'now': {x: round(float(n[x]), 1) for x in ['gp'] + STATS}, 'ros': {x: round(float(ros.at[p, x]), 1) for x in ['gp'] + STATS}, 'yr': [{'s': T + h, 'gp': round(float(yr[h].gp[p]), 1), **{x: round(float(yr[h].at[p, x] * yr[h].gp[p]), 1) for x in STATS}, 'v': round(float(yr[h].value[p]), 1), 'pct': round(100 * float(pct(over[h][0][p], h)), 2), 'usd': round(float(pct(over[h][0][p], h)) * CAP[T + h], 2)} for h in range(1, 6)]}; rec.append(e)
+        n = now.loc[p]; q = st[p]; e = {'id': int(p), 'inj': None if not isinstance(q, tuple) else [q[0], q[1], q[2]], 'now': {x: round(float(n[x]), 1) for x in ['gp'] + STATS}, 'ros': {x: round(float(ros.at[p, x]), 1) for x in ['gp'] + STATS}, 'yr': [{'s': T + h, 'gp': round(float(yr[h].gp[p]), 1), **{x: round(float(yr[h].at[p, x] * yr[h].gp[p]), 1) for x in STATS}, 'v': round(float(yr[h].shown[p]), 1), 'c': round(float(yr[h].value[p]), 1), 'in': round(float(yr[h].stay[p]), 2), 'pct': round(100 * float(pct(over[h][0][p], h)), 2), 'usd': round(float(pct(over[h][0][p], h)) * CAP[T + h], 2)} for h in range(1, 6)]}; rec.append(e)
     gt = games[~games.done]; pw = pd.concat([gt[['home', 'p']].rename(columns={'home': 't'}), gt.assign(p=1 - gt.p)[['away', 'p']].rename(columns={'away': 't'})]).groupby('t').p.agg(['mean', 'size']); sa = gb.groupby('team_abbrev').shots_against.mean(); lg = gb.shots_against.mean(); av = gb.saves.sum() / gb.shots_against.sum(); gr = []
     for p, r in gl.iterrows():
         z = gb[gb.player_id == p]; q = inj.get(key(r['name'])); tm = r.tm if isinstance(r.tm, str) else None; left_ = left.get(tm, np.array([])); n_ = len(left_)
