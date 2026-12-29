@@ -37,12 +37,12 @@ def features(T, ids):
 
 def season(T, h):
     """What happened h seasons later, cut down to these players' even-strength attack and defense, levels by position left open."""
-    D = V.load(root); s = V.cross(D, T + h); ids = s['ids']; n = len(ids); m = 4 * n; N = s['N']; x = slice(m, None); E = np.linalg.pinv(N[x, x]); M = N[:m, :m] - N[:m, x] @ E @ N[x, :m]; v = s['v']['flurry'][:m] - N[:m, x] @ E @ s['v']['flurry'][x]
+    D = V.load(root); s = V.cross(D, T + h); ids = s['ids']; n = len(ids); m = 4 * n; N = s['N']; x = slice(m, None); E = V.inverse(N[x, x]); M = N[:m, :m] - N[:m, x] @ E @ N[x, :m]; v = s['v']['flurry'][:m] - N[:m, x] @ E @ s['v']['flurry'][x]
     X, kn, a = features(T, ids); e = slice(0, 2 * n); v = v[e] - M[e, 2 * n:] @ np.r_[a.po.fillna(0), a.pd.fillna(0)] * (.958, .895, .837, .8, .778)[h - 1]
     sg = np.r_[np.ones(n), -np.ones(n)]; N = M[e, e] * sg[:, None] * sg; v = v * sg; F = X['F'] == 1; L = np.zeros((2 * n, 8))          # both sides: positive is good
     for i, q in enumerate((kn & F, kn & ~F, ~kn & F, ~kn & ~F)):
         L[:n, i] = q; L[n:, i + 4] = q
-    B = N @ L; P = np.linalg.pinv(L.T @ B); return dict(N=N - B @ P @ B.T, v=v - B @ P @ (L.T @ v), X=X, kn=kn, n=n, Z=np.column_stack([X[q] for q in KEYS]))
+    B = N @ L; P = V.inverse(L.T @ B); return dict(N=N - B @ P @ B.T, v=v - B @ P @ (L.T @ v), X=X, kn=kn, n=n, Z=np.column_stack([X[q] for q in KEYS]))
 
 
 def simple(D):

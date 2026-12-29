@@ -24,7 +24,7 @@ def one(T):
         s = V.cross(D, T + h); D.pop('_cross'); ids = s['ids']; n = len(ids); m = 4 * n; b = V.vector(f, ids); a = A.ages(ids, T).values; known = (f.h_ev_off.reindex(ids).fillna(0).values >= 15) & ~np.isnan(a); a = np.clip(np.nan_to_num(a, nan=27), 18, 40); F = pos.reindex(ids).fillna(True).values.astype(bool)
         side = np.column_stack([known & p & (np.round(a) == q) for p in (F, ~F) for q in AGES] + [~known & F, ~known & ~F]).astype(float); G = np.zeros((m, 2 * W)); G[:n, :W] = side; G[n:2 * n, W:] = -side
         ev = np.zeros(m); c0 = np.where(F, *mid[:, 0][:, None]), np.where(F, *mid[:, 1][:, None]); ev[:n] = (b[:n] - c0[0]) * known; ev[n:2 * n] = (b[n:2 * n] + c0[1]) * known; sp = b.copy(); sp[:2 * n] = 0
-        Q = np.column_stack([ev, sp, G]); x = slice(m, None); N = s['N']; E = np.linalg.pinv(N[x, x]); c = N[x, :m] @ Q; v = s['v']['flurry']; w = hours(D, T + h).reindex(ids).fillna(0).values; r = [side.T @ (w * y) for y in (ev[:n], -ev[n:2 * n])]
+        Q = np.column_stack([ev, sp, G]); x = slice(m, None); N = s['N']; E = V.inverse(N[x, x]); c = N[x, :m] @ Q; v = s['v']['flurry']; w = hours(D, T + h).reindex(ids).fillna(0).values; r = [side.T @ (w * y) for y in (ev[:n], -ev[n:2 * n])]
         out[T, h] = dict(N=Q.T @ N[:m, :m] @ Q - c.T @ E @ c, v=Q.T @ v[:m] - c.T @ E @ v[x], w=side.T @ w, r=r)
     return out
 
@@ -59,7 +59,7 @@ def free(r):
     """The same totals with the level of each kind of player left open, so only differences by age are judged."""
     L = np.zeros((2 + 2 * W, 8))
     for i in range(4): s, p = divmod(i, 2); L[2 + s * W + p * K:2 + s * W + (p + 1) * K, i] = L[2 + s * W + 2 * K + p, i + 4] = 1
-    B = r['N'] @ L; P = np.linalg.pinv(L.T @ B); return r['N'] - B @ P @ B.T, r['v'] - B @ P @ (L.T @ r['v'])
+    B = r['N'] @ L; P = V.inverse(L.T @ B); return r['N'] - B @ P @ B.T, r['v'] - B @ P @ (L.T @ r['v'])
 
 
 if __name__ == '__main__':
@@ -75,6 +75,6 @@ if __name__ == '__main__':
             g = M @ np.linalg.lstsq(M.T @ sum(r[0] for r in tr) @ M, M.T @ sum(r[1] for r in tr), rcond=1e-12)[0]; e[nm] = np.array([2 * g @ v - g @ N @ g for N, v in te])
         rows.append({'years ahead': h, **{nm: 100 * x.sum() / e['no age'].sum() for nm, x in e.items()}, 'curve beats no age': f"{(e['this curve'] > e['no age']).sum()} of {len(te)}"})
         al = [r for k, r in R.items() if k[1] == h]; g = fit(al, S); c = curve(g, al); t = [turn(x) for x in c]; c[:, K - 5:] = c[:, [K - 5]]; c[:, 9:] = np.minimum.accumulate(c[:, 9:], axis=1)          # flat past 36, never rising after 27
-        out[str(h)] = {'even': float(g[0]), 'special': float(g[1]), 'F': c[0].round(4).tolist(), 'D': c[1].round(4).tolist(), 'turns_F': t[0], 'turns_D': t[1]}
+        out[str(h)] = {'even': round(float(g[0]), 6), 'special': round(float(g[1]), 6), 'F': c[0].round(4).tolist(), 'D': c[1].round(4).tolist(), 'turns_F': t[0], 'turns_D': t[1]}
     print('explained on seasons from 2019, fitted to 2018, no age = 100'); print(pd.DataFrame(rows).round(1).to_string(index=False)); print(pd.DataFrame(out).drop(['F', 'D']).to_string()); print('change over the years for an average player, goals per 82'); print(pd.DataFrame({f'{p}{h}': np.array(o[p]) * (17 if p == 'F' else 23) for p in 'FD' for h, o in out.items()}, index=AGES).round(2).to_string())
     json.dump({'ages': AGES.tolist(), **out}, open(root / 'output/growth.json', 'w'), indent=1)

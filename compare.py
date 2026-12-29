@@ -19,7 +19,7 @@ def stint_scores(Y):
                 continue
             e = M.on_ice_matchup(D, Y, {**M.P, 'zones': z}); lo = e[e.h5 < 15][['off5', 'def5']].mean()
             q = e[['off5', 'def5']].reindex(s['ids']).fillna(lo); b = np.r_[q.off5.values, -q.def5.values]
-            E = np.linalg.pinv(N[x, x]); c = N[x, :k] @ b; g = s['Xg']
+            E = np.linalg.pinv(N[x, x], rcond=1e-8, hermitian=True); c = N[x, :k] @ b; g = s['Xg']
             out[nm] = np.array([b @ N[:k, :k] @ b - c @ E @ c, b @ g[:k] - c @ E @ g[x], s['gg'] - g[x] @ E @ g[x]])
     return Y, out
 

@@ -19,7 +19,7 @@ TARGET = 'flurry'
 
 def pieces(N, v, yy, b, n4):
     """Correlation pieces of player predictions with xG after removing manpower, score, home ice and fatigue."""
-    x = slice(n4, None); E = np.linalg.pinv(N[x, x]); c = N[x, :n4] @ b
+    x = slice(n4, None); E = V.inverse(N[x, x]); c = N[x, :n4] @ b
     return np.array([b @ N[:n4, :n4] @ b - c @ E @ c, b @ v[:n4] - c @ E @ v[x], yy - v[x] @ E @ v[x]])
 
 

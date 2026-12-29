@@ -75,6 +75,12 @@ def rows(D, Y):
     return dict(X=X, w=w[k], V={a: b[k] for a, b in V.items()}, game=np.r_[z['game'], z['game']][k], score=np.r_[z['score'], z['score']][k], start=np.r_[z['start'], z['start']][k], home=home[k], st=st[k], ids=ids)
 
 
+def inverse(N):
+    """Inverse of a table of sums that has overlapping columns. Directions with no information come out as rounding noise (under 1e-10 of the largest),
+    not exactly zero, while real ones are above 1e-6. The noise is dropped, as dividing by it would give slightly different answers on every run."""
+    return np.linalg.pinv(N, rcond=1e-8, hermitian=True)
+
+
 def cross(D, Y, kind='none'):
     c = D.setdefault('_cross', {})
     if (Y, kind) not in c:

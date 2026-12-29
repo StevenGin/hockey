@@ -16,7 +16,7 @@ def pieces(eff, Y1, zones=False):
     e = eff[['off5', 'def5']].reindex(s['ids']).fillna(lo)
     b = np.r_[e.off5.values, -e.def5.values]; k = 2 * n
     x = slice(k, k + (12 if zones else 8))
-    Ei = np.linalg.pinv(N[x, x]); c = N[x, :k] @ b
+    Ei = np.linalg.pinv(N[x, x], rcond=1e-8, hermitian=True); c = N[x, :k] @ b
     return np.array([b @ N[:k, :k] @ b - c @ Ei @ c, b @ v[:k] - c @ Ei @ v[x], s['yy'] * D['xg_scale'][Y1] ** 2 - v[x] @ Ei @ v[x]])
 
 

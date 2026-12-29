@@ -17,7 +17,7 @@ def one(T):
     for h in (1, 2, 3):
         if T + h > 2025: break
         s = V.cross(D, T + h); D.pop('_cross'); ids = s['ids']; n = len(ids); m = 4 * n; b = V.vector(f, ids); a = A.ages(ids, T).values; F = pos.reindex(ids).fillna(True).values.astype(bool); q = L.reindex(ids); known = (f.h_ev_off.reindex(ids).fillna(0).values >= 15) & ~np.isnan(a) & q['style'].notna().values; z = (np.clip(np.nan_to_num(a, nan=27), 18, 37) - 27) / 5; w = G.hours(D, T + h).reindex(ids).fillna(0).values
-        r = [np.where(F, mid[0][0], mid[1][0]), np.where(F, mid[0][1], mid[1][1])]; ro, rd = (b[:n] - r[0]) * known, (-b[n:2 * n] - r[1]) * known; ev = np.r_[ro, -rd, np.zeros(2 * n)]; sp = b.copy(); sp[:2 * n] = 0; x = slice(m, None); N = s['N']; E = np.linalg.pinv(N[x, x]); v = s['v']['flurry']; g = {'position': np.where(F, 0, 1), 'style': q['style'].fillna(0).values.astype(int), 'height': CUT(np.nan_to_num(q.tall.values)) + 3 * ~F, 'weight': CUT(np.nan_to_num(q.heavy.values)) + 3 * ~F}
+        r = [np.where(F, mid[0][0], mid[1][0]), np.where(F, mid[0][1], mid[1][1])]; ro, rd = (b[:n] - r[0]) * known, (-b[n:2 * n] - r[1]) * known; ev = np.r_[ro, -rd, np.zeros(2 * n)]; sp = b.copy(); sp[:2 * n] = 0; x = slice(m, None); N = s['N']; E = V.inverse(N[x, x]); v = s['v']['flurry']; g = {'position': np.where(F, 0, 1), 'style': q['style'].fillna(0).values.astype(int), 'height': CUT(np.nan_to_num(q.tall.values)) + 3 * ~F, 'weight': CUT(np.nan_to_num(q.heavy.values)) + 3 * ~F}
         for nm, lab in g.items():
             side = np.column_stack([(known & (lab == i)) * z ** p for i in range(len(NAMES[nm])) for p in range(3)] + [~known & F, ~known & ~F]).astype(float); c = side.shape[1]; Q = np.zeros((m, 2 + 2 * c)); Q[:, 0], Q[:, 1] = ev, sp; Q[:n, 2:2 + c] = side; Q[n:2 * n, 2 + c:] = -side; R = N[x, :m] @ Q
             tot = [[(np.r_[w * F * y, w * ~F * y].reshape(2, -1) @ side) for y in (1,)][0], np.array([[(w * p * y).sum() for y in (1, ro, rd)] for p in (F, ~F)]), np.array([[(w * known * (lab == i) * y).sum() for y in (1, ro, rd)] for i in range(len(NAMES[nm]))])]; out[nm, h, T] = (Q.T @ N[:m, :m] @ Q - R.T @ E @ R, Q.T @ v[:m] - R.T @ E @ v[x], *tot)
@@ -42,7 +42,7 @@ def free(p, k):
     c = 3 * k + 2; L = np.zeros((len(p[1]), 2 * k + 4)); i = 0
     for s in (0, 1):
         for q in [3 * j for j in range(k)] + [3 * k, 3 * k + 1]: L[2 + s * c + q, i] = 1; i += 1
-    B = p[0] @ L; X = np.linalg.pinv(L.T @ B); return p[0] - B @ X @ B.T, p[1] - B @ X @ (L.T @ p[1])
+    B = p[0] @ L; X = V.inverse(L.T @ B); return p[0] - B @ X @ B.T, p[1] - B @ X @ (L.T @ p[1])
 
 
 if __name__ == '__main__':

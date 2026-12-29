@@ -58,7 +58,7 @@ def one(Y):
                                np.eye(K)[c] * (known & F)[:, None], np.eye(K)[c] * (known & ~F)[:, None]].astype(float)
     To, Td = one_side(live.off5.values), one_side(live.def5.values); m = To.shape[1]
     T = np.zeros((2 * n, 2 * m)); T[:n, :m] = To; T[n:, m:] = -Td
-    NT = N[:2 * n, :2 * n] @ T; XT = N[ex, :2 * n] @ T; E = np.linalg.pinv(N[ex, ex])
+    NT = N[:2 * n, :2 * n] @ T; XT = N[ex, :2 * n] @ T; E = np.linalg.pinv(N[ex, ex], rcond=1e-8, hermitian=True)
     A = T.T @ NT - XT.T @ E @ XT
     v = {k: T.T @ (y[:2 * n]) - XT.T @ E @ y[ex] for k, y in (('xg', s['Xy'] * D['xg_scale'][Y]), ('g', s['Xg']))}
     gg = s['gg'] - s['Xg'][ex] @ E @ s['Xg'][ex]

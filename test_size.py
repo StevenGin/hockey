@@ -49,7 +49,7 @@ def one(T):
         add(~ok & F); add(~ok & ~F); add((ok & F) * (a - 27)); add((ok & ~F) * (a - 27))
         for g in range(KF + KD): add(q.tall.values * (st == g)); add(q.heavy.values * (st == g))
         for p in (F, ~F): add(q.tall.values * ok * p * (a >= 28)); add(q.heavy.values * ok * p * (a >= 28))
-        Q = np.column_stack(C); x = slice(m, None); N = s['N']; E = np.linalg.pinv(N[x, x]); c = N[x, :m] @ Q; v = s['v']['flurry']; out[h, T + h] = (Q.T @ N[:m, :m] @ Q - c.T @ E @ c, Q.T @ v[:m] - c.T @ E @ v[x])
+        Q = np.column_stack(C); x = slice(m, None); N = s['N']; E = V.inverse(N[x, x]); c = N[x, :m] @ Q; v = s['v']['flurry']; out[h, T + h] = (Q.T @ N[:m, :m] @ Q - c.T @ E @ c, Q.T @ v[:m] - c.T @ E @ v[x])
     return out
 
 

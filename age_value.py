@@ -23,9 +23,9 @@ def one(Y):
     known = (f.h_ev_off.reindex(ids).fillna(0).values >= 15) & ~np.isnan(a); B = basis(np.nan_to_num(a, nan=27)); new = ~known
     side = np.c_[B * (known & F)[:, None], B * (known & ~F)[:, None], new & F, new & ~F].astype(float); k = side.shape[1]
     G = np.zeros((m, 2 * k)); G[:n, :k] = side; G[n:2 * n, k:] = -side
-    x = slice(m, None); N = s['N']; E = np.linalg.pinv(N[x, x]); Q = np.c_[b, G]; c = N[x, :m] @ Q
+    x = slice(m, None); N = s['N']; E = V.inverse(N[x, x]); Q = np.c_[b, G]; c = N[x, :m] @ Q
     o = {t: (Q.T @ s['v'][t][:m] - c.T @ E @ s['v'][t][x], s['yy'][t] - s['v'][t][x] @ E @ s['v'][t][x]) for t in ('flurry', 'goals')}
-    q = np.round(np.nan_to_num(a, nan=27)); side = np.column_stack([known & p & (q >= l) & (q <= h) for p in (F, ~F) for l, h in BINS] + [new & F, new & ~F]).astype(float); G = np.zeros((m, 2 * side.shape[1])); G[:n, :side.shape[1]] = side; G[n:2 * n, side.shape[1]:] = -side; P = np.c_[b, G]; e = N[x, :m] @ P; v = s['v']['flurry']; E = np.linalg.pinv(N[x, x], rcond=1e-10)
+    q = np.round(np.nan_to_num(a, nan=27)); side = np.column_stack([known & p & (q >= l) & (q <= h) for p in (F, ~F) for l, h in BINS] + [new & F, new & ~F]).astype(float); G = np.zeros((m, 2 * side.shape[1])); G[:n, :side.shape[1]] = side; G[n:2 * n, side.shape[1]:] = -side; P = np.c_[b, G]; e = N[x, :m] @ P; v = s['v']['flurry']
     return Y, dict(N=Q.T @ N[:m, :m] @ Q - c.T @ E @ c, **o, groups=(P.T @ N[:m, :m] @ P - e.T @ E @ e, P.T @ v[:m] - e.T @ E @ v[x], side[:, :2 * NB].sum(0)))
 
 
@@ -53,6 +53,6 @@ if __name__ == '__main__':
     h = coef(R, [*TR, *TE]); ages = np.arange(19, 40); B = basis(ages)
     C = pd.DataFrame({'off_F': B @ h[:2], 'off_D': B @ h[2:4], 'def_F': B @ h[6:8], 'def_D': B @ h[8:10]}, index=pd.Index(ages, name='age'))
     g2 = pd.DataFrame({'off_F': B @ g[:2], 'off_D': B @ g[2:4], 'def_F': B @ g[6:8], 'def_D': B @ g[8:10]}, index=ages)
-    print('xG per 60 against age 27, all seasons | fitted to 2018'); print(pd.concat([C, g2], axis=1).loc[[19, 22, 25, 28, 31, 34, 37]].round(3).to_string()); C.to_csv(root / 'output/value_aging.csv'); g2.rename_axis('age').to_csv(root / 'data/clean/_aging_2018.csv')        # the second is for testing projections
+    print('xG per 60 against age 27, all seasons | fitted to 2018'); print(pd.concat([C, g2], axis=1).loc[[19, 22, 25, 28, 31, 34, 37]].round(3).to_string()); C.round(6).to_csv(root / 'output/value_aging.csv'); g2.rename_axis('age').round(6).to_csv(root / 'data/clean/_aging_2018.csv')        # the second is for testing projections
     L = [R[y] for y in (*TR, *TE)]; n = len(L); g = groups(L); J = np.array([groups(L[:i] + L[i + 1:]) for i in range(n)]); se = np.sqrt((n - 1) / n * ((J - J.mean(0)) ** 2).sum(0)); num = sum(r['groups'][2] for r in L); c = ['off_F', 'off_D', 'def_F', 'def_D']          # error from leaving out one season at a time
     W = pd.DataFrame(np.c_[g, 2.14 * se], columns=c + [x + '_range' for x in c]).assign(n_F=num[:NB].astype(int), n_D=num[NB:].astype(int)); W.insert(0, 'ages', [f'{l}-{h}' if l and h < 60 else f'{h} and under' if not l else f'{l}+' for l, h in BINS]); print('by age group, against 27-28, with 95% range'); print(W.round(3).to_string(index=False)); W.round(4).to_csv(root / 'output/value_aging_groups.csv', index=False)
