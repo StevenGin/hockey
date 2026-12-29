@@ -1,7 +1,7 @@
 """Aging: given a rating built on seasons up to Y and a player's age, how do results in season Y+1 differ from the rating?
 Fitted on target seasons to 2018 and tested on 2019-20 to 2025-26. Usage: aging.py <project>
 Everything is relative to the league: a player who ages like the average player on the ice has no change."""
-import sys, time
+import functools, json, sys, time
 from pathlib import Path
 import concurrent.futures as cf
 root = Path(sys.argv[1]); sys.path.insert(0, str(root))
@@ -15,9 +15,14 @@ BASES = {'none': lambda a: np.zeros((len(a), 0)), 'linear': lambda a: np.c_[(a -
          'hinges': lambda a: np.c_[np.minimum(a - 24, 0) / 5, np.clip(a - 24, 0, 6) / 5, np.maximum(a - 30, 0) / 5]}
 
 
+@functools.lru_cache(None)
 def birth():
     b = pd.read_csv(root / 'data/raw/bios.csv').drop_duplicates('playerId').set_index('playerId')
-    return pd.to_datetime(b.birthDate, errors='coerce')
+    d = pd.to_datetime(b.birthDate, errors='coerce'); more = {}                       # MoneyPuck lacks some, mostly new players; the career files have them
+    for f in (root / 'data/raw/players').glob('*.json'):
+        if pd.isna(d.get(int(f.stem))):
+            more[int(f.stem)] = json.loads(f.read_text(encoding='utf-8')).get('birthDate')
+    return pd.concat([d.dropna(), pd.to_datetime(pd.Series(more, dtype=object), errors='coerce').dropna()])
 
 
 def ages(ids, season):
