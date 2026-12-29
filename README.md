@@ -10,8 +10,8 @@ Ratings for every NHL skater and goalie, built from who was on the ice for every
 |---|---|
 | **Value** | How good the player is: goals added over 82 games, against an average player at the position. Rank by this one. |
 | **Wins added** | Value in wins. About 6 goals are worth one win. |
-| **vs. free pickup** | The same, against a player any team could add for free, in the same minutes. |
-| **Worth** | What that has added so far this season. |
+| **Over a free pickup** | The same, against a player any team could add for free, in the same minutes. |
+| **Goals added** | Value for the time a player actually played in a season. |
 | **Net** | The rate per 60 minutes, whatever the ice time. |
 
 ## How it works
