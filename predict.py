@@ -2,15 +2,15 @@
 build: for every game since 2010-11, what was known beforehand: the players' ratings from earlier seasons at their recent ice time,
        the team's expected goals and goals so far, the starting goalie's rating from earlier seasons, rest and home ice.
 test:  fitted on seasons to 2018-19, checked on 2019-20 to 2025-26; the playoff race is replayed from the midpoint of past seasons.
-live:  every remaining game and 20,000 simulated finishes of this season."""
-import sys, time, json
+live:  every remaining game and 20,000 simulated finishes of this season. Games in the next three days use the likely lineup (lineup.py)."""
+import sys, time, json, pickle
 from pathlib import Path
 root = Path(sys.argv[1]); mode = sys.argv[2] if len(sys.argv) > 2 else ''; ONLY = [int(y) for y in sys.argv[3:]]; sys.path.insert(0, str(root)); sys.argv[2:] = ['x']
 import concurrent.futures as cf
 import numpy as np, pandas as pd
-import model as M, value as V
+import model as M, value as V, lineup as L
 from teams import games, penalties
-OUT = root / 'data/clean'; NOW = 2026; X = ['one', 'players', 'xg', 'gd', 'goalie', 'b2b', 'in6']
+OUT = root / 'data/clean'; NOW = 2026; X = ['one', 'players', 'xg', 'gd', 'goalie', 'b2b', 'in6']; NEAR = ['lineup' if x == 'players' else x for x in X]
 DIV = {'Atlantic': 'BOS BUF DET FLA MTL OTT TBL TOR', 'Metropolitan': 'CAR CBJ NJD NYI NYR PHI PIT WSH', 'Central': 'CHI COL DAL MIN NSH STL UTA WPG', 'Pacific': 'ANA CGY EDM LAK SEA SJS VAN VGK'}
 D_OF = {t: d for d, s in DIV.items() for t in s.split()}; D_OF['ARI'] = 'Central'; EAST = ('Atlantic', 'Metropolitan')
 
@@ -27,21 +27,26 @@ def schedule(T):
 def one(T):
     """Regular-season team-games with features known beforehand, plus each team's latest state for games not yet played."""
     D = V.load(root); f = V.fit(D, T - 1); G, U = games(T); pen = penalties(D, T - 1); gl = M.rate_goalies(D, T - 1); fin = M.finishing(D, T - 1); S = schedule(T); S = S[S.game_type == 'R']; ids = np.unique(U.playerId); r = V.vector(f, ids).reshape(4, -1) * np.array([1, -1, 1, -1])[:, None]; k = np.searchsorted(ids, U.playerId)
+    rate = pd.DataFrame({'ev': r[0] + r[1], 'pp': r[2], 'pk': r[3], 'any': pen.reindex(ids).fillna(0).values + fin.reindex(ids).fillna(0).values, 'F': D['skaters'].drop_duplicates('playerId', keep='last').set_index('playerId').F.reindex(ids).fillna(True).values.astype(bool)}, index=ids)
+    pg = pd.read_parquet(OUT / f'presence_games_{T}.parquet').set_index('game_id'); ab = pd.concat([S.set_index(['game_id', pd.Index([a] * len(S))])[a] for a in ('home', 'away')]); day = S.set_index('game_id').date; W = L.Season(U, rate, games(T - 1)[1].groupby('playerId')[L.SIT].mean()); Q = U.assign(game_id=pg.index.values[U.gi]); Q = Q[Q.game_id.isin(day.index)]; Q['date'] = Q.game_id.map(day); dressed = {}
+    for (d, i, t), q in Q.groupby(['date', 'game_id', 'team']):
+        a = 'home' if t == pg.home[i] else 'away'; dressed[i, a] = W.worth(q.playerId.values); W.play(ab[i, a], d, q.playerId.values, q[L.SIT].values)
+    if T == NOW: pickle.dump(W, open(OUT / '_lineup_now.pkl', 'wb'))
     U['v'] = (r[0] + r[1])[k] * U.evh + r[2][k] * U.pph + r[3][k] * U.pkh + (pen.reindex(U.playerId).fillna(0).values + fin.reindex(U.playerId).fillna(0).values) * (U.evh + U.pph + U.pkh)
     P = U.groupby(['team', 'gi']).v.sum().rename('v').reset_index(); G = G.merge(P, on=['team', 'gi']); h = S.set_index('game_id'); G = G[G.game_id.isin(h.index)]; nm = pd.concat([S[['game_id', 'home']].rename(columns={'home': 'ab'}).assign(side='home'), S[['game_id', 'away']].rename(columns={'away': 'ab'}).assign(side='away')])
-    pg = pd.read_parquet(OUT / f'presence_games_{T}.parquet').set_index('game_id'); G['side'] = np.where(G.team == G.game_id.map(pg.home), 'home', 'away'); G = nm.merge(G[['game_id', 'side', 'xd', 'gd', 'v']], on=['game_id', 'side'], how='left')
-    G['date'] = G.game_id.map(h.date); G = G.sort_values(['ab', 'date', 'game_id']).reset_index(drop=True); q = G.groupby('ab')
+    G['side'] = np.where(G.team == G.game_id.map(pg.home), 'home', 'away'); G = nm.merge(G[['game_id', 'side', 'xd', 'gd', 'v']], on=['game_id', 'side'], how='left')
+    G['lineup'] = [dressed.get(k, np.nan) for k in zip(G.game_id, G.side)]; G['date'] = G.game_id.map(h.date); G = G.sort_values(['ab', 'date', 'game_id']).reset_index(drop=True); q = G.groupby('ab')
     G['players'] = q.v.transform(lambda s: s.ffill().shift(1).rolling(10, min_periods=1).mean()); G['players'] = G.players.fillna(q.v.transform('first')) - G.v.mean(); played = q.xd.transform(lambda s: s.notna().cumsum().shift(1)).fillna(0)
     for a, b in (('xg', 'xd'), ('gd', 'gd')):
         G[a + '_'] = q[b].transform(lambda s: s.fillna(0).cumsum().shift(1)).fillna(0) / (played + (15 if a == 'xg' else 25))
     G['xg'] = G.pop('xg_'); G['gd'] = G.pop('gd_'); rest = q.date.diff().dt.days; G['b2b'] = (rest == 1).astype(float); G['in6'] = sum(((G.date - q.date.shift(i)).dt.days <= 6).astype(float) for i in range(1, 5))
     low = gl.gsax60[gl.hrs < 40].mean(); s = S.set_index('game_id'); G['g'] = np.where(G.side == 'home', G.game_id.map(s.g_home), G.game_id.map(s.g_away)); G['goalie'] = G.g.map(gl.gsax60)
     G.loc[G.g.notna() & G.goalie.isna(), 'goalie'] = low
-    return G[['game_id', 'side', 'ab', 'date', 'players', 'xg', 'gd', 'b2b', 'in6', 'goalie', 'g']].assign(season=T)
+    return G[['game_id', 'side', 'ab', 'date', 'players', 'xg', 'gd', 'b2b', 'in6', 'goalie', 'g', 'lineup']].assign(season=T)
 
 
 def table(G=None):
-    G = pd.read_parquet(OUT / '_pregame.parquet') if G is None else G; S = pd.concat([schedule(T) for T in sorted(G.season.unique())]); c = ['players', 'xg', 'gd', 'goalie', 'b2b', 'in6']; H, A = (G[G.side == s].set_index('game_id')[c] for s in ('home', 'away'))
+    G = pd.read_parquet(OUT / '_pregame.parquet') if G is None else G; S = pd.concat([schedule(T) for T in sorted(G.season.unique())]); c = ['players', 'xg', 'gd', 'goalie', 'b2b', 'in6', 'lineup']; H, A = (G[G.side == s].set_index('game_id')[c] for s in ('home', 'away'))
     d = (H - A.reindex(H.index)).reset_index(); d = S[S.game_type == 'R'].merge(d, on='game_id'); d['one'] = 1.; d['win'] = (d.home_score > d.away_score).astype(float); d['total'] = d.home_score + d.away_score; return d
 
 
@@ -92,9 +97,9 @@ def state(G, d, cut, b, cols):
     q = G[G.date <= cut].sort_values('date').groupby('ab').last(); c = [x for x in cols if x in ('players', 'xg', 'gd')]; w = dict(zip(cols, b)); return sum(w[x] * q[x] for x in c)
 
 
-def usual(G, cut):
-    """Expected goalie rating for a team: recent starts decide who plays."""
-    q = G[(G.date <= cut) & G.goalie.notna()].sort_values('date').groupby('ab').tail(20); return q.groupby('ab').goalie.mean()
+def usual(G, cut, out=()):
+    """Expected goalie rating for a team: recent starts decide who plays, apart from those out hurt."""
+    q = G[(G.date <= cut) & G.goalie.notna()].sort_values('date').groupby('ab').tail(20); return q[~q.g.isin(out)].groupby('ab').goalie.mean().reindex(q.ab.unique()).fillna(q.groupby('ab').goalie.mean())
 
 
 def race(T, d, G, b, sd, frac=.5, n=4000):
@@ -115,7 +120,7 @@ def playoff_games(d, G, b):
 
 def test():
     d = table(); d = d[d.done & d.date.notna()]; tr, te = d[d.season <= 2018], d[d.season.between(2019, 2025)]; nw = d[d.season == NOW]; ll = lambda p, y: -np.mean(y * np.log(p) + (1 - y) * np.log(1 - p))
-    sets = {'home team every time': ['one'], 'goals so far': ['one', 'gd'], 'expected goals so far': ['one', 'xg'], 'players': ['one', 'players'], 'players, goalie': ['one', 'players', 'goalie'], 'without players': [x for x in X if x != 'players'], 'without goalie': [x for x in X if x != 'goalie'], 'without rest': X[:5], 'everything': X}; R = {}
+    sets = {'home team every time': ['one'], 'goals so far': ['one', 'gd'], 'expected goals so far': ['one', 'xg'], 'players': ['one', 'players'], 'players, goalie': ['one', 'players', 'goalie'], 'without players': [x for x in X if x != 'players'], 'without goalie': [x for x in X if x != 'goalie'], 'without rest': X[:5], 'everything': X, 'everything, knowing who dressed': NEAR}; R = {}
     for k, c in sets.items():
         b = fit(tr, c); p = prob(te, c, b); q = prob(nw, c, b); R[k] = {'picked right %': 100 * np.mean((p > .5) == te.win), 'log loss': ll(p, te.win), 'Brier': np.mean((p - te.win) ** 2), '2026 right %': 100 * np.mean((q > .5) == nw.win), '2026 log loss': ll(q, nw.win), 'n': len(te)}
     print('games fitted', len(tr), 'checked', len(te), 'this season', len(nw)); print(pd.DataFrame(R).T.round(4).to_string()); b = fit(tr, X); p = prob(te, X, b); print('weights', dict(zip(X, b.round(3)))); cal = pd.DataFrame({'p': p, 'y': te.win.values}).groupby(pd.cut(p, [0, .35, .4, .45, .5, .55, .6, .65, .7, 1])).agg(said=('p', 'mean'), won=('y', 'mean'), n=('y', 'size')); print(cal.round(3).to_string())
@@ -131,10 +136,17 @@ def test():
     json.dump({'games': {k: {a: float(x) for a, x in v.items()} for k, v in R.items()}, 'calibration': [{'said': a, 'won': c, 'n': int(m)} for a, c, m in cal.values], 'race': {k: float(v) for k, v in r.items()}, 'sd': sd}, open(root / 'output/predict_test.json', 'w'))
 
 
+def soon(fut, d, g, nxt, cut):
+    """Games in the three days after the injury report, from each team's likely lineup and without goalies who are out."""
+    W = pickle.load(open(OUT / '_lineup_now.pkl', 'rb')); ids = pd.concat([pd.read_csv(root / f'output/value_{k}.csv', usecols=['name', 'playerId']) for k in ('skaters', 'goalies')]); day, out = L.report(root / f'data/raw/box/injuries_{NOW + 1}.parquet', dict(zip(ids.name.map(L.key), ids.playerId))); f = fut[(fut.date >= day) & (fut.date < day + pd.Timedelta(days=L.AHEAD))]
+    b = fit(d[d.done & (d.season < NOW) & d.lineup.notna()], NEAR); w = dict(zip(NEAR, b)); start = g[g.g.notna()].groupby('g').date.max(); hurt = {p for p, q in out.items() if not (p in start.index and start[p] > q)}; v = pd.Series({t: W.worth(W.expect(t, out)) for t in W.last}); z = w['lineup'] * v + w['xg'] * nxt.xg + w['gd'] * nxt.gd + w['goalie'] * usual(g, cut, hurt)
+    print('injury report', day.date(), 'games using it', len(f), '| lineup effect by team', {t: round(float(w['lineup'] * (v[t] - W.worth(W.last[t]))), 2) for t in v.index if len(W.expect(t, out)) < len(W.last[t])}); return b[0] + f.home.map(z) - f.away.map(z) + w['b2b'] * f.b2b + w['in6'] * f.in6
+
+
 def live():
     G = pd.read_parquet(OUT / '_pregame.parquet'); d = table(); b = fit(d[d.done & (d.season < NOW)], X); s = d[d.season == NOW].copy(); g = G[G.season == NOW]; done = s[s.done]; cut = done.date.max(); w = dict(zip(X, b)); sd = json.load(open(root / 'output/predict_test.json'))['sd']; st = standings(done); teams = sorted(st.index); ix = {t: i for i, t in enumerate(teams)}
     last = g[g.date <= cut].sort_values('date'); nxt = g[g.date > cut].sort_values('date').groupby('ab').first(); z = w['players'] * nxt.players + w['xg'] * nxt.xg + w['gd'] * nxt.gd; go = usual(g, cut); z = (z + w['goalie'] * go).reindex(teams); fut = s[~s.done].copy()
-    fut['logit'] = b[0] + fut.home.map(z) - fut.away.map(z) + w['b2b'] * fut.b2b + w['in6'] * fut.in6; fut['p'] = 1 / (1 + np.exp(-fut.logit)); past = done.copy(); past['p'] = prob(past, X, b)
+    fut['logit'] = b[0] + fut.home.map(z) - fut.away.map(z) + w['b2b'] * fut.b2b + w['in6'] * fut.in6; near = soon(fut, d, g, nxt, cut); fut.loc[near.index, 'logit'] = near; fut['p'] = 1 / (1 + np.exp(-fut.logit)); past = done.copy(); past['p'] = prob(past, X, b)
     # expected score: margin follows the win chance, total follows how open both teams' games have been
     q = d[d.done & (d.season < NOW)]; lz = np.log(prob(q, X, b) / (1 - prob(q, X, b))); m = np.polyfit(lz, q.home_score - q.away_score, 1); av = done.total.mean(); op = pd.concat([done[['home', 'total']].rename(columns={'home': 't'}), done[['away', 'total']].rename(columns={'away': 't'})]).groupby('t').total.agg(lambda v: (v - av).sum() / (len(v) + 40)); fut['tot'] = av + fut.home.map(op) + fut.away.map(op); mg = m[0] * fut.logit + m[1]; fut['hs'], fut['as_'] = (fut.tot + mg) / 2, (fut.tot - mg) / 2
     gm = [(ix[r.home], ix[r.away], r.logit) for r in fut.itertuples()]; st = st.loc[teams]; o = simulate(teams, st.pts, st.rw, st.w, gm, z.values, b[0], done.ot.mean(), sd); o = o.join(st); o['strength'] = 1 / (1 + np.exp(-z)); o['division_name'] = [D_OF[t] for t in teams]

@@ -8,7 +8,7 @@ from pathlib import Path
 root = Path(sys.argv[1]); mode = sys.argv[2] if len(sys.argv) > 2 else ''; ONLY = [int(y) for y in sys.argv[3:]]; sys.path.insert(0, str(root)); sys.argv[2:] = ['x']
 import concurrent.futures as cf
 import numpy as np, pandas as pd
-import model as M, value as V, aging as A
+import model as M, value as V, aging as A, lineup as L
 OUT = root / 'data/clean'; NOW = 2026; LEN = {2012: 48, 2019: 70, 2020: 56, 2026: 84}
 STATS = ['g', 'a', 'sog', 'hit', 'blk', 'pim', 'ppp']; CAP = {2026: 104.0, 2027: 113.5}; GROW = 1.05; MINPAY = .85      # $ millions; 2027-28 is the league's own projection, later years assume 5% growth
 for y in range(2028, 2033):
@@ -165,7 +165,7 @@ def live():
     for p in P.index:
         d = left[team[p]]; q = st[p]; sh = .75 * max(share[p], P.s0[p] if isinstance(q, tuple) else 0) + .25 * P.s0[p]; back = q[2] if isinstance(q, tuple) else None
         if isinstance(q, tuple) and q[0] != 'Day-To-Day':
-            d = d[d > np.datetime64(back)] if back else d[14:]
+            d = d[d > np.datetime64(back) + np.timedelta64(L.LATE, 'D')] if back else d[14:]          # return dates run early (lineup.py)
         G.append(min(sh, .97) * len(d))
     ros['gp'] = G
     for k in STATS:
@@ -192,7 +192,7 @@ def live():
     for p, r in gl.iterrows():
         z = gb[gb.player_id == p]; q = inj.get(key(r['name'])); tm = r.tm if isinstance(r.tm, str) else None; left_ = left.get(tm, np.array([])); n_ = len(left_)
         if q and q[0] != 'Day-To-Day':
-            n_ = int((left_ > np.datetime64(q[2])).sum()) if q[2] else max(n_ - 14, 0)
+            n_ = int((left_ > np.datetime64(q[2]) + np.timedelta64(L.LATE, 'D')).sum()) if q[2] else max(n_ - 14, 0)
         g_ = r.share * n_; sh = (sa.get(tm, lg) * .5 + lg * .5); gaa = sh * (1 - av) - r.saved50 / 50; w = g_ * pw['mean'].get(tm, .5); so = g_ * np.exp(-gaa) * 1.0
         gr.append({'id': int(p), 'inj': None if not q else list(q), 'now': {'gs': len(z), 'w': int((z.decision == 'W').sum()), 'sv': int(z.saves.sum()), 'ga': int(z.goals_against.sum()), 'so': int((z.goals_against == 0).sum())}, 'ros': {'gs': round(g_, 1), 'w': round(w, 1), 'sv': round(g_ * (sh - gaa), 0), 'ga': round(g_ * gaa, 1), 'so': round(so, 1)}, 'yr': [{'s': T + h, 'pct': round(100 * float(pct(over[h][1][p], h)), 2), 'usd': round(float(pct(over[h][1][p], h)) * CAP[T + h], 2), 'gs': round(float(84 * gshare[h][gl.index.get_loc(p)]), 0), 'v': round(float(r.saved50 * gk ** h), 1)} for h in range(1, 6)]})
     json.dump({'skaters': rec, 'goalies': gr, 'cap': CAP}, open(root / 'output/projections.json', 'w')); z = pd.DataFrame([{'n': names.name[e['id']], 't': names.team[e['id']], 'pos': names.position[e['id']], 'pts': e['now']['g'] + e['now']['a'], 'end': e['now']['g'] + e['now']['a'] + e['ros']['g'] + e['ros']['a'], 'gp': e['now']['gp'] + e['ros']['gp'], **{str(q['s']): round(q['g'] + q['a']) for q in e['yr']}, 'pct1': e['yr'][0]['pct'], 'aav': round(np.mean([q['usd'] for q in e['yr']]), 1), 'v5': e['yr'][4]['v']} for e in rec])
