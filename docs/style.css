@@ -62,7 +62,7 @@ svg text{fill:var(--soft);font:13px Barlow,"Segoe UI",sans-serif}svg .k{fill:var
 .br .m{border:1px solid var(--line);border-radius:6px;padding:8px 10px;font-size:14px}.br .m div{display:flex;justify-content:space-between}
 .br h3{font-size:17px;margin:0}
 .score{display:flex;flex-wrap:wrap;gap:10px}.score label{display:grid;font-size:14px;color:var(--soft)}.score input{width:86px}
-details{border-top:1px solid var(--line);padding:12px 0}summary{cursor:pointer;font-weight:600;padding:6px 0}.more{border:0;padding:0;font-size:15px}
+details{border-top:1px solid var(--line);padding:12px 0}summary{cursor:pointer;font-weight:600;padding:6px 0}.more{border:0;padding:0 0 14px;font-size:15px}
 .pro{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,360px),1fr));gap:28px 48px}
 footer{border-top:4px solid #c8102e;font-size:14px;color:var(--soft)}
 .wait{min-height:60vh}
