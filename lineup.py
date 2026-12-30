@@ -13,13 +13,17 @@ def key(s):
 
 
 class Season:
-    """Ratings from before the season, and minutes as they build up during it."""
+    """Ratings, and minutes as they build up during a season."""
     def __init__(self, U, rate, before):
         """U: minutes by player and game. rate: ev, pp, pk, any (per hour) and F for each player. before: last season's minutes a game."""
-        self.rate = {p: (np.array([a + d, b + d, c + d]), bool(f)) for p, a, b, c, d, f in rate[['ev', 'pp', 'pk', 'any', 'F']].itertuples()}; self.before = {p: np.array(h) for p, *h in before[SIT].itertuples()}; self.log = {}; self.last = {}; self.seen = {}; self.low = {}
+        self.rate = self.table(rate); self.before = {p: np.array(h) for p, *h in before[SIT].itertuples()}; self.log = {}; self.last = {}; self.seen = {}; self.low = {}
         F = U.playerId.map(rate.F).astype(bool); self.usual = {f: U[F == f].groupby(['team', 'gi'])[SIT].sum().mean().values for f in (True, False)}; n = U.groupby('playerId').gi.transform('size')
         for f in (True, False):
             q = U[(F == f) & (n < 20)]; self.low[f] = np.average(q.playerId.map(rate.ev), weights=q.evh) if len(q) else 0.
+
+    @staticmethod
+    def table(rate):
+        return {p: (np.array([a + d, b + d, c + d]), bool(f)) for p, a, b, c, d, f in rate[['ev', 'pp', 'pk', 'any', 'F']].itertuples()}
 
     def minutes(self, p):
         h = self.log.get(p, [])[-10:]; b = self.before.get(p); b = np.array([9 if self.rate[p][1] else 13, 0, 0]) / 60 if b is None else b; return (np.sum(h, axis=0) + 2 * b) / (len(h) + 2)

@@ -19,7 +19,7 @@ Ratings for every NHL skater and goalie, built from who was on the ice for every
 1. **Expected goals.** A model gives every shot its chance of going in (`shot_model.py`), corrected for rinks that record shots differently (`rinks.py`).
 2. **Who was on the ice.** Shifts and shots are joined into stretches with the same players out (`presence.py`).
 3. **Ratings.** One regression explains every stretch at once, so teammates, opponents, score, shift starts, fatigue and home ice are accounted for (`value.py`). Five seasons count. At even strength each one counts half as much as the season after it; special teams fade more slowly. Shooting skill is added on top at 70%, the part that held up in later seasons (`test_finishing.py`).
-4. **Games and playoffs.** Player ratings, the season so far, goalies, rest and home ice give each win chance. The next three days also use the latest injury report (`lineup.py`). The rest of the season is played out 20,000 times (`predict.py`).
+4. **Games and playoffs.** Player ratings, updated during the season (`season_ratings.py`), the season so far, goalies, rest and home ice give each win chance. The next three days also use the latest injury report (`lineup.py`). The rest of the season is played out 20,000 times (`predict.py`).
 5. **Projections and pay.** Scoring rates, aging and games played give points for five seasons ahead. Future Value comes from how past ratings held up one to five years later, by age (`growth.py`, `goalie_growth.py`), adjusted for each skater's last three seasons (`trajectory.py`) and the chance of leaving the league; style and size were tested and left out (`test_peak.py`, `test_size.py`), and so was Corsi (`test_corsi.py`). Pay shares out the league's cap by value above a freely available player (`project.py`).
 6. **Prospects.** Scoring in other leagues is put on an NHL scale (`prospects.py`).
 
@@ -27,8 +27,8 @@ Ratings for every NHL skater and goalie, built from who was on the ice for every
 
 | Test | Result | Compared with |
 |---|---|---|
-| Picking winners, 8,510 games, 2019-20 to 2025-26 | 59.7% | 53.6% always picking the home team |
-| Final standings points from midseason, 2021-22 to 2025-26 | misses by 6.7 | 7.3 keeping the current pace |
+| Win chances, 8,510 games, 2019-20 to 2025-26 (log loss, lower is better) | 0.6611, with 59.6% of winners picked | 0.6906 and 53.6% always picking the home team |
+| Final standings points from midseason, 2021-22 to 2025-26 | misses by 6.6 | 7.3 keeping the current pace |
 | Skater points next season | misses by 9.4 | 10.4 repeating last season |
 | Skater points five seasons ahead | misses by 11.3 | 16.3 repeating last season |
 | Prospects' points over three seasons | correlation 0.65 | 0.41 from draft position |

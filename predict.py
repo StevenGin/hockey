@@ -1,6 +1,6 @@
 """Win chances for every game, and the playoff race. Usage: predict.py <project> build [season ...] | test | live
-build: for every game since 2010-11, what was known beforehand: the players' ratings from earlier seasons at their recent ice time,
-       the team's expected goals and goals so far, the starting goalie's rating from earlier seasons, rest and home ice.
+build: for every game since 2010-11, what was known beforehand: the players' ratings to date (season_ratings.py) at their recent ice time,
+       the team's expected goals and goals so far, the starting goalie's rating to date, rest and home ice.
 test:  fitted on seasons to 2018-19, checked on 2019-20 to 2025-26; the playoff race is replayed from the midpoint of past seasons.
 live:  every remaining game and 20,000 simulated finishes of this season. Games in the next three days use the likely lineup (lineup.py)."""
 import sys, time, json, pickle
@@ -24,24 +24,39 @@ def schedule(T):
     return s[['season', 'game_id', 'game_type', 'date', 'game_time', 'home', 'away', 'home_score', 'away_score', 'done', 'ot', 'g_home', 'g_away', 'playoff_round']].sort_values(['date', 'game_id']).reset_index(drop=True)
 
 
+def goalies(D, T, day):
+    """Goalie ratings during a season: earlier seasons as in model.py, plus every shot so far. Returns a function of goalie and date."""
+    z = D['goalies']; z = M.window(z[(z.situation == 'all') & (z.season < T)], T - 1, M.G_DECAY); k = D['g_rink'].reindex(pd.MultiIndex.from_frame(z[['playerId', 'season']])).fillna(1).values if D.get('g_rink') is not None else 1.; z = z.assign(xg=z.xGoals * k); s = z.groupby('season')[['goals', 'xg']].sum(); z['xg'] *= z.season.map(s.goals / s.xg); z = M.wsum(z, ['icetime', 'goals', 'xg']); lg = z.xg.sum() / z.icetime.sum() * 3600; b = M.rate_goalies(D, T - 1); low = b.gsax60[b.hrs < 40].mean(); add = M.P['k_goalie']; old = .8          # earlier seasons are a year further back
+    s = pd.read_parquet(OUT / 'shots.parquet', columns=['game_id', 'xGoal', 'goal', 'goalieIdForShot', 'shotOnEmptyNet'], filters=[('season', '==', T)]); s = s[(s.shotOnEmptyNet == 0) & (s.goalieIdForShot > 0)]; s['date'] = (T * 1000000 + s.game_id % 1000000).map(day); s = s[s.date.notna()]
+    all_ = s.groupby('date')[['goal', 'xGoal']].sum().cumsum(); C = {int(g): q.groupby('date')[['goal', 'xGoal']].sum().cumsum() for g, q in s.groupby('goalieIdForShot')}
+    def at(g, d):
+        x = goals = 0.; c = C.get(int(g)); c = c[c.index < d] if c is not None else []; known = g in z.index and z.xg[g] > 0
+        if len(c): u = all_[all_.index < d].iloc[-1]; x, goals = c.xGoal.iloc[-1] * u.goal / u.xGoal, c.goal.iloc[-1]
+        if known: x += old * z.xg[g]; goals += old * z.goals[g]
+        return (x - goals + (0. if known and z.icetime[g] > 40 * 3600 else low * add / lg)) / (x + add) * lg          # newcomers start from what little-used goalies did
+    return at
+
+
 def one(T):
     """Regular-season team-games with features known beforehand, plus each team's latest state for games not yet played."""
-    D = V.load(root); f = V.fit(D, T - 1); G, U = games(T); pen = penalties(D, T - 1); gl = M.rate_goalies(D, T - 1); fin = M.finishing(D, T - 1); S = schedule(T); S = S[S.game_type == 'R']; ids = np.unique(U.playerId); r = V.vector(f, ids).reshape(4, -1) * np.array([1, -1, 1, -1])[:, None]; k = np.searchsorted(ids, U.playerId)
+    D = V.load(root); f = V.fit(D, T - 1); G, U = games(T); pen = penalties(D, T - 1); fin = M.finishing(D, T - 1); S = schedule(T); S = S[S.game_type == 'R']; ids = np.unique(U.playerId); r = V.vector(f, ids).reshape(4, -1) * np.array([1, -1, 1, -1])[:, None]; k = np.searchsorted(ids, U.playerId)
     rate = pd.DataFrame({'ev': r[0] + r[1], 'pp': r[2], 'pk': r[3], 'any': pen.reindex(ids).fillna(0).values + fin.reindex(ids).fillna(0).values, 'F': D['skaters'].drop_duplicates('playerId', keep='last').set_index('playerId').F.reindex(ids).fillna(True).values.astype(bool)}, index=ids)
-    pg = pd.read_parquet(OUT / f'presence_games_{T}.parquet').set_index('game_id'); ab = pd.concat([S.set_index(['game_id', pd.Index([a] * len(S))])[a] for a in ('home', 'away')]); day = S.set_index('game_id').date; W = L.Season(U, rate, games(T - 1)[1].groupby('playerId')[L.SIT].mean()); Q = U.assign(game_id=pg.index.values[U.gi]); Q = Q[Q.game_id.isin(day.index)]; Q['date'] = Q.game_id.map(day); dressed = {}
+    pg = pd.read_parquet(OUT / f'presence_games_{T}.parquet').set_index('game_id'); ab = pd.concat([S.set_index(['game_id', pd.Index([a] * len(S))])[a] for a in ('home', 'away')]); day = S.set_index('game_id').date; sr = pd.read_parquet(OUT / f'season_ratings_{T}.parquet'); points = np.sort(sr.day.unique()); R = [rate] + [rate.assign(**{c: q.set_index('playerId')[c].reindex(ids).fillna(rate[c]) for c in ('ev', 'pp', 'pk')}) for _, q in sr.groupby('day')]; W = L.Season(U, rate, games(T - 1)[1].groupby('playerId')[L.SIT].mean()); RW = [W.table(r_) for r_ in R]; at = lambda d: int(np.searchsorted(points, np.datetime64(d), side='right')); Q = U.assign(game_id=pg.index.values[U.gi]); Q = Q[Q.game_id.isin(day.index)]; Q['date'] = Q.game_id.map(day); dressed = {}
     for (d, i, t), q in Q.groupby(['date', 'game_id', 'team']):
-        a = 'home' if t == pg.home[i] else 'away'; dressed[i, a] = W.worth(q.playerId.values); W.play(ab[i, a], d, q.playerId.values, q[L.SIT].values)
-    if T == NOW: pickle.dump(W, open(OUT / '_lineup_now.pkl', 'wb'))
-    U['v'] = (r[0] + r[1])[k] * U.evh + r[2][k] * U.pph + r[3][k] * U.pkh + (pen.reindex(U.playerId).fillna(0).values + fin.reindex(U.playerId).fillna(0).values) * (U.evh + U.pph + U.pkh)
-    P = U.groupby(['team', 'gi']).v.sum().rename('v').reset_index(); G = G.merge(P, on=['team', 'gi']); h = S.set_index('game_id'); G = G[G.game_id.isin(h.index)]; nm = pd.concat([S[['game_id', 'home']].rename(columns={'home': 'ab'}).assign(side='home'), S[['game_id', 'away']].rename(columns={'away': 'ab'}).assign(side='away')])
-    G['side'] = np.where(G.team == G.game_id.map(pg.home), 'home', 'away'); G = nm.merge(G[['game_id', 'side', 'xd', 'gd', 'v']], on=['game_id', 'side'], how='left')
+        a = 'home' if t == pg.home[i] else 'away'; W.rate = RW[at(d)]; dressed[i, a] = W.worth(q.playerId.values); W.play(ab[i, a], d, q.playerId.values, q[L.SIT].values)
+    goalie = goalies(D, T, day); W.rate = RW[-1]
+    if T == NOW: W.goalies = {int(g): goalie(g, pd.Timestamp.max) for g in pd.unique(S[['g_home', 'g_away']].values.ravel()) if g == g}; pickle.dump(W, open(OUT / '_lineup_now.pkl', 'wb'))
+    v = []
+    for q in R:                                             # what each lineup was worth, by the ratings of each day
+        q = q.reindex(U.playerId); x = pd.Series(q.ev.values * U.evh.values + q.pp.values * U.pph.values + q['pk'].values * U.pkh.values + q['any'].values * U[L.SIT].sum(axis=1).values, U.index).groupby([U.team, U.gi]).sum(); v.append(x - x.mean())
+    P = pd.concat(v, axis=1, keys=[f'v{i}' for i in range(len(v))]).reset_index(); G = G.merge(P, on=['team', 'gi']); h = S.set_index('game_id'); G = G[G.game_id.isin(h.index)]; nm = pd.concat([S[['game_id', 'home']].rename(columns={'home': 'ab'}).assign(side='home'), S[['game_id', 'away']].rename(columns={'away': 'ab'}).assign(side='away')])
+    G['side'] = np.where(G.team == G.game_id.map(pg.home), 'home', 'away'); G = nm.merge(G[['game_id', 'side', 'xd', 'gd', *[f'v{i}' for i in range(len(v))]]], on=['game_id', 'side'], how='left')
     G['lineup'] = [dressed.get(k, np.nan) for k in zip(G.game_id, G.side)]; G['date'] = G.game_id.map(h.date); G = G.sort_values(['ab', 'date', 'game_id']).reset_index(drop=True); q = G.groupby('ab')
-    G['players'] = q.v.transform(lambda s: s.ffill().shift(1).rolling(10, min_periods=1).mean()); G['players'] = G.players.fillna(q.v.transform('first')) - G.v.mean(); played = q.xd.transform(lambda s: s.notna().cumsum().shift(1)).fillna(0)
+    recent = np.column_stack([q[f'v{i}'].transform(lambda s: s.ffill().shift(1).rolling(10, min_periods=1).mean()).fillna(q[f'v{i}'].transform('first')) for i in range(len(v))]); G['players'] = recent[np.arange(len(G)), np.searchsorted(points, G.date.values.astype(points.dtype), side='right')]; played = q.xd.transform(lambda s: s.notna().cumsum().shift(1)).fillna(0)
     for a, b in (('xg', 'xd'), ('gd', 'gd')):
         G[a + '_'] = q[b].transform(lambda s: s.fillna(0).cumsum().shift(1)).fillna(0) / (played + (15 if a == 'xg' else 25))
     G['xg'] = G.pop('xg_'); G['gd'] = G.pop('gd_'); rest = q.date.diff().dt.days; G['b2b'] = (rest == 1).astype(float); G['in6'] = sum(((G.date - q.date.shift(i)).dt.days <= 6).astype(float) for i in range(1, 5))
-    low = gl.gsax60[gl.hrs < 40].mean(); s = S.set_index('game_id'); G['g'] = np.where(G.side == 'home', G.game_id.map(s.g_home), G.game_id.map(s.g_away)); G['goalie'] = G.g.map(gl.gsax60)
-    G.loc[G.g.notna() & G.goalie.isna(), 'goalie'] = low
+    s = S.set_index('game_id'); G['g'] = np.where(G.side == 'home', G.game_id.map(s.g_home), G.game_id.map(s.g_away)); G['goalie'] = [goalie(g, d) if g == g else np.nan for g, d in zip(G.g, G.date)]
     return G[['game_id', 'side', 'ab', 'date', 'players', 'xg', 'gd', 'b2b', 'in6', 'goalie', 'g', 'lineup']].assign(season=T)
 
 
@@ -97,9 +112,9 @@ def state(G, d, cut, b, cols):
     q = G[G.date <= cut].sort_values('date').groupby('ab').last(); c = [x for x in cols if x in ('players', 'xg', 'gd')]; w = dict(zip(cols, b)); return sum(w[x] * q[x] for x in c)
 
 
-def usual(G, cut, out=()):
+def usual(G, cut, out=(), now=None):
     """Expected goalie rating for a team: recent starts decide who plays, apart from those out hurt."""
-    q = G[(G.date <= cut) & G.goalie.notna()].sort_values('date').groupby('ab').tail(20); return q[~q.g.isin(out)].groupby('ab').goalie.mean().reindex(q.ab.unique()).fillna(q.groupby('ab').goalie.mean())
+    q = G[(G.date <= cut) & G.goalie.notna()].sort_values('date').groupby('ab').tail(20); q = q if now is None else q.assign(goalie=q.g.map(now).fillna(q.goalie)); return q[~q.g.isin(out)].groupby('ab').goalie.mean().reindex(q.ab.unique()).fillna(q.groupby('ab').goalie.mean())
 
 
 def race(T, d, G, b, sd, frac=.5, n=4000):
@@ -139,13 +154,13 @@ def test():
 def soon(fut, d, g, nxt, cut):
     """Games in the three days after the injury report, from each team's likely lineup and without goalies who are out."""
     W = pickle.load(open(OUT / '_lineup_now.pkl', 'rb')); ids = pd.concat([pd.read_csv(root / f'output/value_{k}.csv', usecols=['name', 'playerId']) for k in ('skaters', 'goalies')]); day, out = L.report(root / f'data/raw/box/injuries_{NOW + 1}.parquet', dict(zip(ids.name.map(L.key), ids.playerId))); f = fut[(fut.date >= day) & (fut.date < day + pd.Timedelta(days=L.AHEAD))]
-    b = fit(d[d.done & (d.season < NOW) & d.lineup.notna()], NEAR); w = dict(zip(NEAR, b)); start = g[g.g.notna()].groupby('g').date.max(); hurt = {p for p, q in out.items() if not (p in start.index and start[p] > q)}; v = pd.Series({t: W.worth(W.expect(t, out)) for t in W.last}); z = w['lineup'] * v + w['xg'] * nxt.xg + w['gd'] * nxt.gd + w['goalie'] * usual(g, cut, hurt)
+    b = fit(d[d.done & (d.season < NOW) & d.lineup.notna()], NEAR); w = dict(zip(NEAR, b)); start = g[g.g.notna()].groupby('g').date.max(); hurt = {p for p, q in out.items() if not (p in start.index and start[p] > q)}; v = pd.Series({t: W.worth(W.expect(t, out)) for t in W.last}); z = w['lineup'] * v + w['xg'] * nxt.xg + w['gd'] * nxt.gd + w['goalie'] * usual(g, cut, hurt, W.goalies)
     print('injury report', day.date(), 'games using it', len(f), '| lineup effect by team', {t: round(float(w['lineup'] * (v[t] - W.worth(W.last[t]))), 2) for t in v.index if len(W.expect(t, out)) < len(W.last[t])}); return b[0] + f.home.map(z) - f.away.map(z) + w['b2b'] * f.b2b + w['in6'] * f.in6
 
 
 def live():
     G = pd.read_parquet(OUT / '_pregame.parquet'); d = table(); b = fit(d[d.done & (d.season < NOW)], X); s = d[d.season == NOW].copy(); g = G[G.season == NOW]; done = s[s.done]; cut = done.date.max(); w = dict(zip(X, b)); sd = json.load(open(root / 'output/predict_test.json'))['sd']; st = standings(done); teams = sorted(st.index); ix = {t: i for i, t in enumerate(teams)}
-    last = g[g.date <= cut].sort_values('date'); nxt = g[g.date > cut].sort_values('date').groupby('ab').first(); z = w['players'] * nxt.players + w['xg'] * nxt.xg + w['gd'] * nxt.gd; go = usual(g, cut); z = (z + w['goalie'] * go).reindex(teams); fut = s[~s.done].copy()
+    last = g[g.date <= cut].sort_values('date'); nxt = g[g.date > cut].sort_values('date').groupby('ab').first(); z = w['players'] * nxt.players + w['xg'] * nxt.xg + w['gd'] * nxt.gd; go = usual(g, cut, now=pickle.load(open(OUT / '_lineup_now.pkl', 'rb')).goalies); z = (z + w['goalie'] * go).reindex(teams); fut = s[~s.done].copy()
     fut['logit'] = b[0] + fut.home.map(z) - fut.away.map(z) + w['b2b'] * fut.b2b + w['in6'] * fut.in6; near = soon(fut, d, g, nxt, cut); fut.loc[near.index, 'logit'] = near; fut['p'] = 1 / (1 + np.exp(-fut.logit)); past = done.copy(); past['p'] = prob(past, X, b)
     # expected score: margin follows the win chance, total follows how open both teams' games have been
     q = d[d.done & (d.season < NOW)]; lz = np.log(prob(q, X, b) / (1 - prob(q, X, b))); m = np.polyfit(lz, q.home_score - q.away_score, 1); av = done.total.mean(); op = pd.concat([done[['home', 'total']].rename(columns={'home': 't'}), done[['away', 'total']].rename(columns={'away': 't'})]).groupby('t').total.agg(lambda v: (v - av).sum() / (len(v) + 40)); fut['tot'] = av + fut.home.map(op) + fut.away.map(op); mg = m[0] * fut.logit + m[1]; fut['hs'], fut['as_'] = (fut.tot + mg) / 2, (fut.tot - mg) / 2
