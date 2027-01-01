@@ -51,6 +51,8 @@ It downloads new games, rebuilds this season's numbers, checks them and publishe
 
 It needs Python 3.13 and Git, and sets up its Python packages in `.hockey-python` in your user folder. On other systems: `pip install -r requirements.txt`, then `python -X utf8 update.py`. Publishing only works for someone who can push to this repository.
 
+On GitHub, `.github/workflows/daily-update.yml` runs the same update every morning at 14:00 UTC and publishes it. It keeps the downloaded data in a cache, so only its first run rebuilds every season. It can also be started by hand from the Actions tab, with options such as `--no-publish`. After it publishes, run `git pull` before pushing your own changes.
+
 The steps and their order are in `update.py`; each script says at the top what it does. Scripts named `test_`, `tune`, `validate`, `compare` and `_lab` are the experiments behind the choices. Everything is set up for 2026-27 and has to be moved to the next season by hand.
 ## Data and credit
 

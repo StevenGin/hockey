@@ -1,0 +1,60 @@
+# Runs update.py every morning: downloads new games, rebuilds this season's numbers, checks them and publishes the site.
+# The data folder is kept in a cache between runs, so only the first run (or one after the cache expires) rebuilds every season.
+name: Daily update
+on:
+  schedule:
+    - cron: '0 14 * * *'   # 14:00 UTC = 6 AM Pacific in winter, 7 AM in summer
+  workflow_dispatch:
+    inputs:
+      options:
+        description: 'Options for update.py, e.g. --no-publish or --full'
+        required: false
+        default: ''
+permissions:
+  contents: write
+concurrency:
+  group: daily-update
+  cancel-in-progress: false
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+          cache: pip
+      - name: Install packages
+        run: pip install -q -r requirements.txt
+      - name: Restore data from the last run
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            data
+            output
+          key: hockey-data-${{ github.run_id }}
+          restore-keys: hockey-data-
+      - name: Update and publish
+        env:
+          OPTIONS: ${{ github.event.inputs.options }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -- output
+          python -X utf8 update.py $OPTIONS
+      - name: Keep data for the next run
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            data
+            output
+          key: hockey-data-${{ github.run_id }}
+      - name: Keep the logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: logs
+          path: logs/
+          retention-days: 14
